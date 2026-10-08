@@ -1,0 +1,192 @@
+ENV:
+  base_dir: "/mnt/Data/Programming/mlgid/mlgidONLINE/test_dataset_ESRF"
+  config_dir: "SCRIPTS/mlgid_prod"
+  raw_dir: "RAW_DATA"
+  processed_dir: "PROCESSED_DATA"
+  redis_url: "redis://haspp08:6380"
+  beacon_url: "haspp08:25000"
+EWOKS:
+  queue: "mlgid"
+  EWOKS_CONFIG_URI: "/mnt/Data/Programming/mlgid/mlgidONLINE/EWOKS/results/celeryconfig_redis.py"
+  task_identifier: "mlgidfly.executor.main"
+  lima_name: "eiger4m"
+  data_reader_function: null
+  retry_timeout_memory: 10
+  retry_timeout_file: 10
+  retry_period: 1
+  save_scan_info: true
+MLGID:
+  pygid:
+    mask_path: "mask.npy"
+    poni_path: "laB6_2025_09_05.poni"
+    flipud: true
+    fliplr: true
+    transp: false
+    hor_positive: true
+    vert_positive: true
+    angle_of_incidence_motor: "/instrument/positioners/chi"
+    angle_of_incidence_reader: "mlgidfly.user_extensions.get_angle_of_incidence_ID10"
+    conversions:
+      det2q_gid:
+        run: true
+        q_xy_range:
+        - 0
+        - 2.5
+        q_z_range:
+        - 0
+        - 2.5
+        dq: null
+        entry: "entry"
+      det2pol_gid:
+        run: false
+        radial_range:
+        - 0
+        - 3
+        angular_range:
+        - 0
+        - 90
+        dq: null
+        entry: "entry_polar"
+      radial_profile_gid:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_radial"
+      azim_profile_gid:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_azim"
+      horiz_profile_gid:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_horiz"
+      vert_profile_gid:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_vert"
+      det2q:
+        run: false
+        q_x_range:
+        - 0
+        - 2.5
+        q_y_range:
+        - 0
+        - 2.5
+        dq: null
+        entry: "entry"
+      det2pol:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        entry: "entry_polar"
+      radial_profile:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_radial"
+      azim_profile:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_azim"
+      horiz_profile:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_horiz"
+      vert_profile:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_vert"
+    is_lisa: false
+  mlgidDETECT:
+    run: true
+    save_polar: true
+    config_file: "faster_rcnn.yaml"
+    config_dict:
+      MODEL:
+        TYPE: "faster_rcnn"
+      PREPROCESSING:
+        LOG: true
+        HISTOGRAMEQUALIZATION: false
+  pygidFIT:
+    run: true
+    crit_angle: 0
+    clustering_distance_rings: 1
+    clustering_distance_peaks: 1
+    clustering_extend: 1
+  mlgidMATCH:
+    run: true
+    prepr_cifs_file: "prepr_cifs.pickle"
+    peaks_type:
+    - "rings"
+    threshold:
+    - 0.8
+  metadata:
+    exp_metadata:
+      metadata:
+        source_type: "synchrotron"
+        source_name: "ESRF"
+        instrument_name: "ID10-SURF"
+        detector: "eiger4m"
+        measurement_technique: "GIWAXS"
+        measurement_mode: "in situ"
+      motors_from_memory:
+      - "epoch"
+      - "mon"
+      motors_from_file:
+        mon: "/measurement/mon"
+        end_time: "/end_time"
+        start_time: "/start_time"
+      metadata_reader: "mlgidfly.user_extensions.read_exp_params_ID10"
+    user_info:
+    - field_name: "user_0"
+      name: "Dr Dmitry Lapkin"
+      role: "Data conversion"
+      affiliation: "Institut f\u0413\u0458r Angewandte Physik - Universit\u0413\xA4\
+        \t T\u0413\u0458bingen"
+      address: "Auf der Morgenstelle 10, 72076 T\u0413\u0458bingen, Germany"
+      telephone_number: "+49 (07071) 29 76330"
+      email: "dmitry.lapkin-AT-uni-tuebingen.de"
+      ORCID: "0000-0003-0680-8740"
+    - field_name: "user_1"
+      name: "Ainur Abukaev"
+      role: "Data analyst"
+      affiliation: "Institut f\u0413\u0458r Angewandte Physik - Universit\u0413\xA4\
+        \t T\u0413\u0458bingen"
+      address: "Auf der Morgenstelle 10, 72076 T\u0413\u0458bingen, Germany"
+      telephone_number: "+49 (07071) 29 76330"
+      email: "ainur.abukaev-AT-uni-tuebingen.de"
+      ORCID: "0000-0002-7164-5688"
+    beamtime_info:
+      description: "We use GIWAXS and GISAXS to understand the structural changes\
+        \ in mixed halide perovskites APbX3 (A=methylammonium, formamidinium, cesium;\
+        \ X=Cl, Br, I)."
+      proposal_id: "SC-5746"
+      beamtime_id: "SC-5746"
+      principal_investigator: "Zaluzhnyy"
+      title: "GIWAXS and GISAXS studies of ion migration in mixed lead-halide perovskites\
+        \ for photovoltaics"
+      DOI: "10.15151/ESRF-ES-2214247434"
+    techniques_information:
+    - name: "grazing incidence wide angle x-ray scattering"
+      pid: "http://purl.org/pan-science/PaNET/PaNET01316"
+    - name: "x-ray diffraction"
+      pid: "http://purl.org/pan-science/PaNET/PaNET01216"
