@@ -83,7 +83,7 @@ def set_scan_params(scan_info, scan_key, config):
         scan_params["output_filename"] = str(Path(scan_params["output_filename"]).parent / scan_info["name"] / Path(scan_params["output_filename"]).name)
 
     make_subfolders(Path(scan_params["output_filename"]).parent, ("plots", "workflows"))
-    scan_params["convert_destination"] = str(Path(scan_params["output_filename"]).parent / "workflows" / f"{scan_info["name"]}.json")
+    scan_params["convert_destination"] = str(Path(scan_params["output_filename"]).parent / "workflows" / f"{scan_info['name']}.json")
     config_dir = resolve_env_dirs(config)['config_dir']
     scan_params["smpl_metadata_filename"] = find_smpl_metadata(config_dir / 'smpl_metadata', scan_info["name"])
 

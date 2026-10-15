@@ -22,9 +22,9 @@ def _single_image_main(
     scan_params,
     frame_params,
 ):
-    logger.info(f" {"=" * (56+len(str(frame_params['frame_idx'])))}")
-    logger.info(f" {"=" * 20} Process image {frame_params['frame_idx']} {"=" * 20}")
-    logger.info(f" {"=" * (56+len(str(frame_params['frame_idx'])))}")
+    logger.info(f" {'=' * (56+len(str(frame_params['frame_idx'])))}")
+    logger.info(f" {'=' * 20} Process image {frame_params['frame_idx']} {'=' * 20}")
+    logger.info(f" {'=' * (56+len(str(frame_params['frame_idx'])))}")
     run_processing(config, scan_params, frame_params)
 
 
