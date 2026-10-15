@@ -1,0 +1,76 @@
+# Minimal config_mlgid.yaml fixture for the test suite.
+#
+# `{BASE_DIR}` is substituted with a pytest tmp_path at load time (see
+# tests/conftest.py) - everything else is a real, if trimmed-down, config:
+# detection/fitting/matching/peak_tracking are all off, so these tests only
+# exercise mlgidfly's own orchestration code (config/path handling, the
+# submission payload, the live peak-tracking data structures), not the full
+# pygid/mlgidbase pipeline or a real EWOKS worker.
+ENV:
+  base_dir: "{BASE_DIR}"
+  config_dir: "SCRIPTS/mlgid_prod"
+  raw_dir: "RAW_DATA"
+  processed_dir: "PROCESSED_DATA"
+  redis_url: "redis://localhost:6380"
+  beacon_url: "localhost:25000"
+EWOKS:
+  queue: "mlgid_test"
+  task_identifier: "mlgidfly.executor.main"
+  engine: "core"
+  engine_options: {}
+  lima_name: "eiger4m"
+  data_reader_function: null
+  retry_timeout_memory: 1
+  retry_timeout_file: 1
+  retry_period: 1
+  save_scan_info: true
+MLGID:
+  pygid:
+    mask_path: "mask.npy"
+    poni_path: "calibration.poni"
+    flipud: true
+    fliplr: true
+    transp: false
+    hor_positive: true
+    vert_positive: true
+    angle_of_incidence_motor: "/instrument/positioners/chi"
+    angle_of_incidence_reader: null
+    is_lisa: false
+    conversions:
+      det2q_gid:
+        run: false
+        q_xy_range: [0, 2.5]
+        q_z_range: [0, 2.5]
+        dq: null
+        entry: "entry"
+  mlgidDETECT:
+    run: false
+    save_polar: false
+    config_file: null
+    config_dict: {}
+  pygidFIT:
+    run: false
+  mlgidMATCH:
+    run: false
+    prepr_cifs_file: "prepr_cifs.pickle"
+    peaks_type: ["segments"]
+    threshold: [0.5]
+  peak_tracking:
+    run: true
+    threshold: 0.5
+    window_size: 5
+    length: 1
+  metadata:
+    exp_metadata:
+      metadata:
+        source_type: "synchrotron"
+        source_name: "TEST"
+        instrument_name: "TEST-BEAMLINE"
+        detector: "test_detector"
+        measurement_technique: "GIWAXS"
+        measurement_mode: "in situ"
+      motors_from_file: {}
+      metadata_reader: null
+    user_info: []
+    beamtime_info: {}
+    techniques_information: []

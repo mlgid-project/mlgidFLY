@@ -1,0 +1,195 @@
+ENV:
+  base_dir: "/mnt/Data/Programming/mlgid/mlgidONLINE/test_dataset_ESRF"  # experiment root folder
+  config_dir: "SCRIPTS/mlgid_prod"  # scripts/config folder, relative to base_dir
+  raw_dir: "RAW_DATA"  # raw data folder, relative to base_dir
+  processed_dir: "PROCESSED_DATA"  # processed output folder, relative to base_dir
+  redis_url: "redis://haspp08:6380"  # Redis server used by blissdata
+  beacon_url: "haspp08:25000"  # Beacon server
+EWOKS:
+  queue: "mlgid"  # ewoks/celery queue name for job submission
+  EWOKS_CONFIG_URI: "/mnt/Data/Programming/mlgid/mlgidONLINE/EWOKS/results/celeryconfig_redis.py"  # Celery config file; unset/null = run locally and synchronously instead of queuing to a worker
+  task_identifier: "mlgidfly.executor.main"  # ewoks task entry point (module.function)
+  lima_name: "eiger4m"  # Lima detector name to read (e.g. "lambda_m1")
+  data_reader_function: null  # module.function used to read scan images; null = default reader
+  retry_timeout_memory: 10  # seconds to wait for images when reading live from memory
+  retry_timeout_file: 10  # seconds to wait for the input file to appear
+  retry_period: 1  # seconds between retries
+  save_scan_info: true  # save scan metadata as JSON in config_dir/info
+MLGID:
+  pygid:
+    mask_path: "mask.npy"  # detector mask file, inside config_dir
+    poni_path: "laB6_2025_09_05.poni"  # pyFAI/pygid calibration file, inside config_dir
+    flipud: true  # flip the raw image vertically before conversion
+    fliplr: true  # flip the raw image horizontally before conversion
+    transp: false  # transpose the raw image before conversion
+    hor_positive: true  # horizontal q axis points in the positive direction
+    vert_positive: true  # vertical q axis points in the positive direction
+    angle_of_incidence_motor: "/instrument/positioners/chi"  # HDF5 path to the incidence-angle motor
+    angle_of_incidence_reader: "mlgidfly.user_extensions.get_angle_of_incidence_ID10"  # module.function to read it
+    conversions:
+      det2q_gid:  # grazing-incidence detector -> q-space
+        run: true  # on/off switch for this conversion
+        q_xy_range:  # horizontal q range (Å⁻¹)
+        - 0
+        - 2.5
+        q_z_range:  # vertical q range (Å⁻¹)
+        - 0
+        - 2.5
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry"  # NeXus group name this conversion is saved under
+      det2pol_gid:  # grazing-incidence detector -> polar image
+        run: false  # on/off switch for this conversion
+        radial_range:  # radial q range (Å⁻¹)
+        - 0
+        - 3
+        angular_range:  # azimuthal angle range (deg)
+        - 0
+        - 90
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        entry: "entry_polar"  # NeXus group name this conversion is saved under
+      radial_profile_gid:  # grazing-incidence radial (1D) profile
+        run: false  # on/off switch for this conversion
+        radial_range: null  # radial q range (Å⁻¹); null = full range
+        angular_range: null  # azimuthal angle range (deg); null = full range
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        dang: null  # angular bin size (deg); null = pygid default
+        entry: "entry_radial"  # NeXus group name this conversion is saved under
+      azim_profile_gid:  # grazing-incidence azimuthal (1D) profile
+        run: false  # on/off switch for this conversion
+        radial_range: null  # radial q range (Å⁻¹); null = full range
+        angular_range: null  # azimuthal angle range (deg); null = full range
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        dang: null  # angular bin size (deg); null = pygid default
+        entry: "entry_azim"  # NeXus group name this conversion is saved under
+      horiz_profile_gid:  # grazing-incidence horizontal (1D) profile
+        run: false  # on/off switch for this conversion
+        q_xy_range: null  # horizontal q range (Å⁻¹); null = full range
+        q_z_range: null  # vertical q range (Å⁻¹); null = full range
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry_horiz"  # NeXus group name this conversion is saved under
+      vert_profile_gid:  # grazing-incidence vertical (1D) profile
+        run: false  # on/off switch for this conversion
+        q_xy_range: null  # horizontal q range (Å⁻¹); null = full range
+        q_z_range: null  # vertical q range (Å⁻¹); null = full range
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry_vert"  # NeXus group name this conversion is saved under
+      det2q:  # detector -> q-space, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        q_x_range:  # horizontal q range (Å⁻¹)
+        - 0
+        - 2.5
+        q_y_range:  # vertical q range (Å⁻¹)
+        - 0
+        - 2.5
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry"  # NeXus group name this conversion is saved under
+      det2pol:  # detector -> polar image, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        radial_range: null  # radial q range (Å⁻¹); null = full range
+        angular_range: null  # azimuthal angle range (deg); null = full range
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        entry: "entry_polar"  # NeXus group name this conversion is saved under
+      radial_profile:  # radial (1D) profile, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        radial_range: null  # radial q range (Å⁻¹); null = full range
+        angular_range: null  # azimuthal angle range (deg); null = full range
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        dang: null  # angular bin size (deg); null = pygid default
+        entry: "entry_radial"  # NeXus group name this conversion is saved under
+      azim_profile:  # azimuthal (1D) profile, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        radial_range: null  # radial q range (Å⁻¹); null = full range
+        angular_range: null  # azimuthal angle range (deg); null = full range
+        dq: null  # radial bin size (Å⁻¹); null = pygid default
+        dang: null  # angular bin size (deg); null = pygid default
+        entry: "entry_azim"  # NeXus group name this conversion is saved under
+      horiz_profile:  # horizontal (1D) profile, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        q_xy_range: null  # horizontal q range (Å⁻¹); null = full range
+        q_z_range: null  # vertical q range (Å⁻¹); null = full range
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry_horiz"  # NeXus group name this conversion is saved under
+      vert_profile:  # vertical (1D) profile, without grazing-incidence correction
+        run: false  # on/off switch for this conversion
+        q_xy_range: null  # horizontal q range (Å⁻¹); null = full range
+        q_z_range: null  # vertical q range (Å⁻¹); null = full range
+        dq: null  # q bin size (Å⁻¹); null = pygid default
+        entry: "entry_vert"  # NeXus group name this conversion is saved under
+    is_lisa: false  # true for the LISA diffractometer geometry (currently unimplemented)
+  mlgidDETECT:
+    run: true  # on/off switch for ML peak detection
+    save_polar: true  # save the polar image used for detection to the NeXus file
+    config_file: "faster_rcnn.yaml"  # base mlgiddetect config file, inside config_dir; null to use config_dict only
+    config_dict:  # inline overrides, deep-merged onto config_file
+      MODEL:
+        TYPE: "faster_rcnn"  # currently supported 'dino' and 'faster_rcnn'
+      PREPROCESSING:
+        LOG: true  # apply log scaling to the image before detection
+        HISTOGRAMEQUALIZATION: false  # apply histogram equalization before detection
+  pygidFIT:
+    run: true  # on/off switch for peak fitting
+    crit_angle: 0  # critical angle cutoff (deg) for peak fitting
+    clustering_distance_rings: 1  # clustering distance for ring peaks
+    clustering_distance_peaks: 1  # clustering distance for spot peaks
+    clustering_extend: 1  # clustering extension factor
+  mlgidMATCH:
+    run: true  # on/off switch for CIF matching
+    prepr_cifs_file: "prepr_cifs.pickle"  # preprocessed reference CIFs file, inside config_dir
+    peaks_type:  # which peak types to match, in order
+    - "rings"
+    threshold:  # match confidence threshold per peak type, matching peaks_type order
+    - 0.8
+  peak_tracking:
+    run: true  # on/off switch for live peak tracking across frames
+    threshold: 0.8  # IoU threshold for linking a new peak to an existing track
+    window_size: 10  # how many frames back a new peak is compared against; null = no limit (compares against the whole scan so far - cost then grows with scan length)
+    length: 3  # minimum number of members a track needs to have to be kept at scan end
+  metadata:
+    exp_metadata:
+      metadata:  # static fields attached to every frame's ExpMetadata
+        source_type: "synchrotron"  # facility type
+        source_name: "ESRF"  # facility name
+        instrument_name: "ID10-SURF"  # beamline/instrument name
+        detector: "eiger4m"  # detector name for metadata purposes
+        measurement_technique: "GIWAXS"  # measurement technique label
+        measurement_mode: "in situ"  # measurement mode label
+      motors_from_memory: # not tested
+      - "epoch"
+      - "mon"
+      motors_from_file:  # HDF5 path per field name; read once per frame and merged into metadata
+        mon: "/measurement/mon"  # HDF5 path to the monitor counter
+        end_time: "/end_time"  # HDF5 path to the scan end time
+        start_time: "/start_time"  # HDF5 path to the scan start time
+      metadata_reader: "mlgidfly.user_extensions.read_exp_params_ID10"  # module.function used to read motors_from_file
+    user_info:  # list of contributors, written to the NeXus file
+    - field_name: "user_0"  # NeXus field name for this contributor
+      name: "Dr Dmitry Lapkin"  # contributor name
+      role: "Data conversion"  # contributor role
+      affiliation: "Institut für Angewandte Physik - Universität Tübingen"  # contributor affiliation
+      address: "Auf der Morgenstelle 10, 72076 Tübingen, Germany"  # contributor address
+      telephone_number: "+49 (07071) 29 76330"  # contributor phone number
+      email: "dmitry.lapkin-AT-uni-tuebingen.de"  # contributor email
+      ORCID: "0000-0003-0680-8740"  # contributor ORCID
+    - field_name: "user_1"  # NeXus field name for this contributor
+      name: "Ainur Abukaev"  # contributor name
+      role: "Data analyst"  # contributor role
+      affiliation: "Institut für Angewandte Physik - Universität Tübingen"  # contributor affiliation
+      address: "Auf der Morgenstelle 10, 72076 Tübingen, Germany"  # contributor address
+      telephone_number: "+49 (07071) 29 76330"  # contributor phone number
+      email: "ainur.abukaev-AT-uni-tuebingen.de"  # contributor email
+      ORCID: "0000-0002-7164-5688"  # contributor ORCID
+    beamtime_info:  # proposal/beamtime-level metadata, written once to the NeXus file
+      description: "We use GIWAXS and GISAXS to understand the structural changes\
+        \ in mixed halide perovskites APbX3 (A=methylammonium, formamidinium, cesium;\
+        \ X=Cl, Br, I)."  # proposal description
+      proposal_id: "SC-5746"  # beamtime proposal ID
+      beamtime_id: "SC-5746"  # beamtime/experiment ID
+      principal_investigator: "Zaluzhnyy"  # principal investigator name
+      title: "GIWAXS and GISAXS studies of ion migration in mixed lead-halide perovskites\
+        \ for photovoltaics"  # proposal title
+      DOI: "10.15151/ESRF-ES-2214247434"  # dataset DOI
+    techniques_information:  # measurement techniques with their PaNET identifiers
+    - name: "grazing incidence wide angle x-ray scattering"  # technique name
+      pid: "http://purl.org/pan-science/PaNET/PaNET01316"  # PaNET identifier
+    - name: "x-ray diffraction"  # technique name
+      pid: "http://purl.org/pan-science/PaNET/PaNET01216"  # PaNET identifier
