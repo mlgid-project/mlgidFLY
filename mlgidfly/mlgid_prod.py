@@ -67,8 +67,6 @@ def set_metadata(config, scan_params, frame_params):
         extend_fields=exp_metadata.get('extend_fields', []),
     )
 
-
-
 def run_processing(config, scan_params, frame_params):
     read_motor_from_file(config, scan_params, frame_params)
     set_metadata(config, scan_params, frame_params)

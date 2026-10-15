@@ -2,11 +2,16 @@ from mlgidbase import mlgidBASE
 import mlgidbase.main as _mlgidbase_main
 from mlgidbase.pygid_functions import det2pol_gid_pygid as _orig_det2pol_gid_pygid
 from mlgidbase.pygid_functions import det2q_gid_pygid as _orig_det2q_gid_pygid
+from mlgidbase.pygid_functions import save_tracked_peaks
+from mlgidbase.peak_operations import _iou_edges_blocked, build_tracked_peaks_dtype
 import logging
 from mlgiddetect.configuration import Config
+from collections import Counter
+from datetime import datetime
 import yaml
 import json
 import threading
+import numpy as np
 
 _SAVE_LOCK = threading.Lock()
 logger = logging.getLogger("mlgidfly.mlgidBASE_utils")
@@ -159,6 +164,217 @@ def run_pipeline(conversion, config_mlgid, scan_params, frame_params):
     if config_mlgid.get('visualization') is not None:
         _plot_result(analysis, config_mlgid['visualization'], scan_params, frame_params)
     _save_result(analysis, config_mlgid, scan_params, frame_params)
+
+    #peak tracking
+    if config_mlgid.get('peak_tracking', {}).get('run', False):
+        _track_peaks(analysis, config_mlgid['peak_tracking'], scan_params, frame_params)
+
+_PEAK_TRACKING_FIELDS = ('q_xy', 'q_z', 'radius', 'angle', 'amplitude', 'is_ring')
+
+
+def _new_peak_tracking_state(capacity=256):
+    """Growable, flat-array store for live peak tracking across a scan's
+    frames. One row per fitted peak, appended frame by frame -- same fields
+    mlgidbase's batch _compute_peak_tracks concatenates at scan end, just
+    built incrementally. `parent`/`rank` is the union-find over peak index:
+    a track is whichever peaks share a root, merged in as edges arrive."""
+    state = {
+        'n': 0,
+        'window_start': 0,
+        'boxes': np.empty((capacity, 4), dtype=np.float64),
+        'frame_num': np.empty(capacity, dtype=np.int64),
+        'local_id': np.empty(capacity, dtype=np.int64),
+        'parent': np.empty(capacity, dtype=np.int64),
+        'rank': np.zeros(capacity, dtype=np.int64),
+        'matches': {},  # global peak index -> [(CIF, h, k, l, probability), ...]
+    }
+    for field in _PEAK_TRACKING_FIELDS:
+        dtype = bool if field == 'is_ring' else np.float64
+        state[field] = np.empty(capacity, dtype=dtype)
+    return state
+
+
+def _peak_tracking_ensure_capacity(state, extra):
+    capacity = len(state['frame_num'])
+    needed = state['n'] + extra
+    if needed <= capacity:
+        return
+    new_capacity = max(capacity * 2, needed)
+    for key, arr in state.items():
+        if not isinstance(arr, np.ndarray):
+            continue
+        new_shape = (new_capacity, arr.shape[1]) if arr.ndim == 2 else (new_capacity,)
+        new_arr = np.empty(new_shape, dtype=arr.dtype)
+        new_arr[:capacity] = arr
+        if key == 'rank':
+            new_arr[capacity:] = 0
+        state[key] = new_arr
+
+
+def _dsu_find(parent, i):
+    root = i
+    while parent[root] != root:
+        root = parent[root]
+    while parent[i] != root:
+        parent[i], i = root, parent[i]
+    return root
+
+
+def _dsu_union(parent, rank, a, b):
+    ra, rb = _dsu_find(parent, a), _dsu_find(parent, b)
+    if ra == rb:
+        return
+    if rank[ra] < rank[rb]:
+        ra, rb = rb, ra
+    parent[rb] = ra
+    if rank[ra] == rank[rb]:
+        rank[ra] += 1
+
+
+def _track_peaks(analysis, peak_tracking_config, scan_params, frame_params):
+    logger.info("Run peak tracking")
+    frame_idx = frame_params['frame_idx']
+
+    img_container_fit = analysis.img_container_fit_list[0] if analysis.img_container_fit_list else None
+    n_new = len(img_container_fit.radius) if img_container_fit is not None else 0
+    if n_new == 0:
+        return
+
+    state = scan_params.get('peak_tracking')
+    if state is None:
+        state = _new_peak_tracking_state()
+        scan_params['peak_tracking'] = state
+
+    threshold = peak_tracking_config.get('threshold', 0.5)
+    window_size = peak_tracking_config.get('window_size', 5)
+
+    angle = img_container_fit.angle
+    angle_width = np.where(np.isinf(img_container_fit.angle_width), 45, img_container_fit.angle_width)
+    radius = img_container_fit.radius
+    radius_width = img_container_fit.radius_width
+
+    start = state['n']
+    _peak_tracking_ensure_capacity(state, n_new)
+    end = start + n_new
+
+    state['boxes'][start:end] = np.column_stack((
+        angle - angle_width / 2,
+        radius - radius_width / 2,
+        angle + angle_width / 2,
+        radius + radius_width / 2,
+    ))
+    state['frame_num'][start:end] = frame_idx
+    state['local_id'][start:end] = np.arange(n_new)
+    state['q_z'][start:end] = img_container_fit.qzqxyboxes[0]
+    state['q_xy'][start:end] = img_container_fit.qzqxyboxes[1]
+    state['radius'][start:end] = radius
+    state['angle'][start:end] = angle
+    state['amplitude'][start:end] = img_container_fit.amplitude
+    state['is_ring'][start:end] = img_container_fit.is_ring
+    state['parent'][start:end] = np.arange(start, end)  # each new peak starts as its own track
+    state['rank'][start:end] = 0
+    state['n'] = end
+
+    # Peaks older than window_size frames stop being compared against, but
+    # stay in the arrays above -- they're still part of their track's trace.
+    # window_size=None means no limit (compare against everything so far).
+    frame_num = state['frame_num']
+    window_start = state['window_start']
+    if window_size is not None:
+        while window_start < start and frame_num[window_start] < frame_idx - window_size:
+            window_start += 1
+        state['window_start'] = window_start
+
+    candidate_boxes = state['boxes'][window_start:end]
+    candidate_frames = state['frame_num'][window_start:end]
+    edges_i, edges_j = _iou_edges_blocked(candidate_boxes, threshold, candidate_frames, window_size)
+    for i, j in zip(edges_i, edges_j):
+        _dsu_union(state['parent'], state['rank'], window_start + int(i), window_start + int(j))
+
+    container_match = analysis.container_match_list[0] if analysis.container_match_list else None
+    if container_match is not None:
+        for results_array in container_match.results_arrays:
+            for row in results_array:
+                cif = row['CIF'].decode() if isinstance(row['CIF'], bytes) else row['CIF']
+                info = (cif, int(row['h']), int(row['k']), int(row['l']), float(row['probability']))
+                for local_id in row['peak_list']:
+                    state['matches'].setdefault(start + int(local_id), []).append(info)
+
+
+def finalize_peak_tracking(config, scan_params):
+    """End-of-scan step: turn the live union-find state built up by
+    _track_peaks into the same tracked-peaks table/format mlgidbase's
+    from-file track_peaks() produces, and save it into the already-written
+    output file via mlgidbase's own save_tracked_peaks."""
+    peak_tracking_config = config['MLGID'].get('peak_tracking', {})
+    if not peak_tracking_config.get('run', False):
+        return
+
+    state = scan_params.get('peak_tracking')
+    if state is None or state['n'] == 0:
+        logger.info("No peaks were tracked this scan.")
+        return
+
+    n = state['n']
+    parent = state['parent'][:n]
+    roots = np.array([_dsu_find(parent, i) for i in range(n)])
+
+    order = np.argsort(roots, kind='stable')
+    boundaries = np.flatnonzero(np.diff(roots[order])) + 1
+    length = peak_tracking_config.get('length', 10)
+    components = [g.tolist() for g in np.split(order, boundaries) if g.size > length]
+
+    if not components:
+        logger.info("No peak tracks survived length=%d", length)
+        return
+
+    entry = config['MLGID']['pygid'].get('entry', 'entry')
+    output_filename = scan_params['output_filename']
+
+    # Same n_frames convention as the from-file batch tracker (the NeXus
+    # entry's declared frame count), not just the highest frame that
+    # happened to have a fitted peak -- keeps the table format identical
+    # whether it was built live or from file afterward.
+    n_frames = mlgidBASE(filename=output_filename).entry_dict[entry]['shape'][0]
+
+    frame_num = state['frame_num']
+    local_id = state['local_id']
+    matches = state['matches']
+
+    tracked_peaks_dtype = build_tracked_peaks_dtype(n_frames)
+    tracked_peaks = np.full(len(components), np.nan, dtype=tracked_peaks_dtype)
+
+    for track_id, members in enumerate(components):
+        tracked_peaks['id'][track_id] = track_id
+        tracked_peaks['CIF'][track_id] = b"unmatched"
+
+        votes, max_prob = Counter(), {}
+        for member in members:
+            frame = int(frame_num[member])
+            lid = int(local_id[member])
+            tracked_peaks[f"frame{str(frame).zfill(5)}"][track_id] = lid
+            for cif, h, k, l, prob in matches.get(member, []):
+                key = (cif, h, k, l)
+                votes[key] += 1
+                max_prob[key] = max(prob, max_prob.get(key, -1.0))
+
+        if votes:
+            cif, h, k, l = max(votes, key=lambda key: (votes[key], max_prob[key]))
+            tracked_peaks['CIF'][track_id] = cif
+            tracked_peaks['h'][track_id] = h
+            tracked_peaks['k'][track_id] = k
+            tracked_peaks['l'][track_id] = l
+
+    metadata = {
+        'program': 'mlgidfly',
+        'date': datetime.now().strftime('%Y-%m-%dT%H:%M:%S.%f'),
+        'threshold': peak_tracking_config.get('threshold', 0.5),
+        'length': length,
+        'window_size': peak_tracking_config.get('window_size', 5),
+    }
+    save_tracked_peaks(output_filename, entry, tracked_peaks, metadata=metadata)
+    logger.info("Saved %d peak tracks", len(components))
+
 
 def load_inference(analysis):
     """

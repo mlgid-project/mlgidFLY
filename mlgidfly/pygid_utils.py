@@ -6,6 +6,8 @@ import os
 import logging
 import threading
 
+from .mlgidBASE_untils import finalize_peak_tracking
+
 logger = logging.getLogger("mlgidfly.pygid_utils")
 _SAVE_LOCK = threading.Lock()
 _MATRIX_LOCK = threading.Lock()
@@ -144,7 +146,8 @@ def _drop_none(mapping):
     """
     return {key: value for key, value in mapping.items() if value is not None}
 
-def postprocessing(config, output_filename):
+def postprocessing(config, scan_params):
+    output_filename = scan_params['output_filename']
     nexus = pygid.NexusFile(output_filename)
 
     if config['MLGID']['metadata'].get('user_info') is not None:
@@ -160,4 +163,6 @@ def postprocessing(config, output_filename):
         nexus.set_techniques_info(
             config['MLGID']['metadata']['techniques_information']
         )
+
+    finalize_peak_tracking(config, scan_params)
 

@@ -2,9 +2,11 @@ import os
 
 import logging
 import warnings
+
 from .data_iterator import _iter_data
 from .mlgid_prod import run_processing, set_plot_flag, set_path_to_save_fig
 from .pygid_utils import postprocessing
+from .user_extensions.closed_loop_by_tracking import check_return as _check_return
 
 logger = logging.getLogger("mlgidfly.executor")
 
@@ -59,4 +61,8 @@ def main(
             frame_params,
         )
 
-    postprocessing(config, scan_params['output_filename'])
+        result = _check_return(config, scan_params, frame_idx)
+        if result is not None:
+            return result
+
+    postprocessing(config, scan_params)

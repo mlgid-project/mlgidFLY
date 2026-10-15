@@ -55,12 +55,12 @@ def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str =
         os.environ["EWOKS_CONFIG_URI"] =  config['EWOKS']["EWOKS_CONFIG_URI"]
         logging.info(f"Submission  to {config['EWOKS']["EWOKS_CONFIG_URI"] }")
         future = submit(args=(workflow,), kwargs=kwargs)
+        result = future.result(timeout=None)
     else:
         logging.info("Local execution")
+        result = execute_graph(workflow, **kwargs)
 
-    result = future.result(timeout=None)
-
-    print(future)
+    print(result)
 
 
 def set_scan_params(scan_info, scan_key, config):
