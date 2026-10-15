@@ -8,8 +8,13 @@ real file touchpoint finalize_peak_tracking has (reopening the NeXus file
 to read its frame count, and the actual HDF5 write in save_tracked_peaks)
 is monkeypatched out for the same reason - no NeXus file needed here.
 
-mlgidbase/mlgiddetect/pygid/pygidfit still need to be importable (this
-module is imported at collection time) - see pyproject.toml's dependencies.
+mlgidbase/mlgiddetect only need to be importable (this module is imported
+at collection time) - tests/stubs/ provides lightweight stand-ins for both
+so the real packages, and their PyTorch/CUDA/onnxruntime-gpu/pymatgen
+dependency chains, are never installed to run this suite. The one piece of
+real algorithm this suite depends on, `_iou_edges_blocked` and
+`build_tracked_peaks_dtype`, is vendored verbatim into the stub from
+mlgidbase's own source (see tests/stubs/mlgidbase/peak_operations.py).
 """
 import numpy as np
 import pytest

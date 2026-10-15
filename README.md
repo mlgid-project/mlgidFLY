@@ -246,7 +246,8 @@ See `user_extensions/` for the P08 and ID10 beamline implementations.
 ## Running the tests
 
 ```bash
-pip install -e ".[test]"
+pip install -e . --no-deps
+pip install pytest pyyaml numpy h5py silx ewoks ewoksjob ewoksutils ewoksdata
 pytest tests
 ```
 
@@ -256,7 +257,11 @@ Tests live in `tests/`, with small fixtures under `tests/data/`
 config, so the suite exercises mlgidFLY's own orchestration logic
 (config/path handling, the submission payload, live peak tracking, the
 closed-loop monitor) without needing a real detector image, a GPU, or a
-running EWOKS worker.
+running EWOKS worker. `tests/stubs/` provides lightweight stand-ins for
+`mlgidbase`/`mlgiddetect`, so running the suite never needs to install
+their real dependency chains (PyTorch, CUDA, onnxruntime-gpu, pymatgen) -
+that's why the install above uses `--no-deps` plus an explicit, lightweight
+package list instead of `pip install ".[test]"`.
 
 ## Known limitations
 

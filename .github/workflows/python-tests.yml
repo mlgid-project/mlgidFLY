@@ -30,7 +30,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ".[test]"
+          # --no-deps: skip mlgidfly's heavy real dependencies (pygid,
+          # mlgidbase, mlgiddetect, pygidfit) - tests/stubs/ stands in for
+          # mlgidbase/mlgiddetect so PyTorch/CUDA/onnxruntime-gpu/pymatgen
+          # are never installed, which has exhausted runner disk before.
+          pip install -e . --no-deps
+          pip install pytest pyyaml numpy h5py silx ewoks ewoksjob ewoksutils ewoksdata
 
       - name: Run tests
         run: pytest tests

@@ -7,10 +7,19 @@ see tests/data/config_mlgid_test.yaml's docstring-comment for why every
 heavy pipeline step in the fixture config is switched off.
 """
 import json
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+# Lightweight stand-ins for mlgidbase/mlgiddetect, ahead of site-packages on
+# sys.path, so importing mlgidfly's own modules doesn't require installing
+# those packages' real dependency chains (PyTorch, CUDA, onnxruntime-gpu,
+# pymatgen) - see tests/stubs/mlgidbase/__init__.py.
+_STUBS_DIR = str(Path(__file__).parent / "stubs")
+if _STUBS_DIR not in sys.path:
+    sys.path.insert(0, _STUBS_DIR)
 
 DATA_DIR = Path(__file__).parent / "data"
 
