@@ -12,21 +12,23 @@ authors = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-    "pygid",
-    "mlgidbase",
-    "mlgiddetect",
-    "pygidfit",
+    # Just enough to build/validate a config_mlgid.yaml and submit a scan
+    # (mlgidfly.config / mlgidfly.submitter) - what a BLISS machine needs.
+    # Everything that actually runs the pipeline (mlgidfly.executor and
+    # everything it imports: pygid, mlgidbase, mlgiddetect, pygidfit - and
+    # their own PyTorch/CUDA dependencies) is the "worker" extra below.
     "ewoks",
     "ewoksjob",
     "ewoksutils",
-    "ewoksdata",
     "pyyaml",
-    "h5py",
-    "silx",
-    "numpy",
 ]
 
 [project.optional-dependencies]
+worker = [
+    "mlgidbase",
+    "ewoksdata",
+    "silx",
+]
 test = ["pytest"]
 
 [project.urls]

@@ -23,7 +23,10 @@ def set_path_to_save_fig(scan_params, frame_idx):
     return str(dir / "plots" / f"{name}_{frame_idx:04d}.png")
 
 def read_motor_from_file(config, scan_params, frame_params):
-    read_angle_of_incidence_from_file(config['MLGID']['pygid'], scan_params, frame_params)
+    # LISA has no single incidence angle - its geometry comes from
+    # lisa.get_lisa_ExpParams instead (see get_pygidExpParams).
+    if not config['MLGID']['pygid'].get('is_lisa', False):
+        read_angle_of_incidence_from_file(config['MLGID']['pygid'], scan_params, frame_params)
     read_metadata_from_file(config['MLGID']['metadata']['exp_metadata'], scan_params, frame_params)
 
 def read_angle_of_incidence_from_file(config_pygid, scan_params, frame_params):

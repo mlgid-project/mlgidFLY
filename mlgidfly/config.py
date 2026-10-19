@@ -255,7 +255,7 @@ def main():
     config = load_config(args.config)
     config = setup_env(config)
     config = read_beamtime_information_from_json(config)
-    update_config(config)
+    update_config(config, args.config)
 
 if __name__ == "__main__":
     main()

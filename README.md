@@ -26,21 +26,33 @@ First, clone the repository:
 git clone https://github.com/mlgid-project/mlgidFLY.git
 ```
 
-Then navigate to the project directory and install it in editable mode:
+Then navigate to the project directory and install it:
 ```bash
 cd mlgidFLY
 pip install -e .
 ```
 
-`mlgidFLY` depends on the rest of the `mlgid-project` ecosystem
+That's a **lightweight install**: just enough for `mlgidfly.config` and
+`mlgidfly.submitter` to build/validate a `config_mlgid.yaml` and submit a
+scan as an EWOKS job. It's what a BLISS machine needs to trigger
+processing, and it pulls in only the [EWOKS](https://ewoksfordevs.readthedocs.io/en/stable/)
+client stack (`ewoks`, `ewoksjob`, `ewoksutils`) and `pyyaml` - none of
+`pygid`/`mlgidbase`/`mlgiddetect`/`pygidfit`/`mlgidmatch`, and none of
+their own PyTorch/CUDA dependencies.
+
+The machine that actually *runs* the pipeline (the EWOKS worker executing
+`mlgidfly.executor.main`) needs the full stack instead - install the
+`worker` extra there:
+```bash
+pip install -e ".[worker]"
+```
+This pulls in the rest of the `mlgid-project` ecosystem
 ([`pygid`](https://github.com/mlgid-project/pygid),
-[`mlgidbase`](https://github.com/mlgid-project/mlgidBASE),
-[`mlgiddetect`](https://github.com/mlgid-project/mlgidDETECT),
-[`pygidfit`](https://github.com/mlgid-project/pygidFIT),
-[`mlgidmatch`](https://github.com/mlgid-project/mlgidMATCH)) plus the
-[EWOKS](https://ewoksfordevs.readthedocs.io/en/stable/) workflow stack
-(`ewoks`, `ewoksjob`, `ewoksutils`, `ewoksdata`) - `pip install -e .` pulls
-all of them in via `pyproject.toml`.
+[`mlgidbase`](https://github.com/mlgid-project/mlgidBASE) - which in turn
+pulls [`mlgiddetect`](https://github.com/mlgid-project/mlgidDETECT),
+[`pygidfit`](https://github.com/mlgid-project/pygidFIT) and
+[`mlgidmatch`](https://github.com/mlgid-project/mlgidMATCH)), `silx`, and
+`ewoksdata`.
 
 ## Setting up EWOKS
 

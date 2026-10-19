@@ -7,6 +7,7 @@ import logging
 import threading
 
 from .mlgidBASE_untils import finalize_peak_tracking
+from .user_extensions.lisa import get_lisa_ExpParams, apply_lisa_matrix_kwargs
 
 logger = logging.getLogger("mlgidfly.pygid_utils")
 _SAVE_LOCK = threading.Lock()
@@ -15,7 +16,7 @@ _MATRIX_LOCK = threading.Lock()
 def get_pygidExpParams(pygid_config, scan_params, frame_params):
     # check if LISA diffractometer
     if pygid_config.get('is_lisa', False):
-        return
+        return get_lisa_ExpParams(pygid_config, scan_params, frame_params)
 
     return pygid.ExpParams(
         poni_path=pygid_config["poni_path"],
@@ -51,6 +52,7 @@ def get_pygidCoordMaps(params, config_pygid, frame_params, config_dir):
             logger.info("Calculate a new matrix")
             q_xy_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_xy_range")
             q_z_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_z_range")
+            dq = config_pygid['conversions'].get('det2q_gid', {}).get("dq")
 
             # Pin radial_range/angular_range from q_xy_range/q_z_range instead
             # of leaving pygid to auto-derive them from detector geometry.
@@ -61,16 +63,18 @@ def get_pygidCoordMaps(params, config_pygid, frame_params, config_dir):
                 radial_range = None
                 angular_range = None
 
-            matrix = pygid.CoordMaps(
-                params,
+            matrix_kwargs = dict(
                 vert_positive=config_pygid.get('vert_positive', False),
                 hor_positive=config_pygid.get('hor_positive', False),
                 q_xy_range=q_xy_range,
                 q_z_range=q_z_range,
-                dq=config_pygid['conversions'].get('det2q_gid', {}).get("dq"),
+                dq=dq,
                 radial_range=radial_range,
                 angular_range=angular_range,
             )
+            if config_pygid.get('is_lisa', False):
+                apply_lisa_matrix_kwargs(config_pygid, matrix_kwargs)
+            matrix = pygid.CoordMaps(params, **matrix_kwargs)
             pickle_matrix_later = True
     frame_params['pickle_matrix_later'] = pickle_matrix_later
     frame_params['cache_path'] = cache_path
