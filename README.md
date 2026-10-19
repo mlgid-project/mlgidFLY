@@ -178,8 +178,8 @@ profiles, each in plain and grazing-incidence-corrected variants), called
 via `pygid_utils.run_single_conversion`. Each shares `run`/`entry` plus a
 parameter set matching the underlying `pygid.Conversion` method - see the
 inline comments in `config_mlgid.yaml` for the exact field names per
-conversion type. `is_lisa: true` selects the LISA diffractometer geometry -
-**unimplemented**, see [Known limitations](#known-limitations).
+conversion type. `is_lisa: true` selects the LISA diffractometer geometry
+instead - see [LISA diffractometer setup](#lisa-diffractometer-setup).
 
 ### `MLGID.mlgidDETECT` / `MLGID.pygidFIT` / `MLGID.mlgidMATCH`
 
@@ -235,6 +235,37 @@ it logs a "new structure found" alert (once); if that structure then goes
 "structure disappeared" alert and resets that structure's evidence, so a
 later reappearance has to re-earn the bar rather than instantly re-firing.
 
+## LISA diffractometer setup
+
+LISA's sample orientation is driven by three motors (not a single
+incidence angle like the grazing-incidence setups above), and can change
+frame to frame within a scan. Setting `MLGID.pygid.is_lisa: true` switches
+`pygid_utils.get_pygidExpParams`/`get_pygidCoordMaps` over to
+`user_extensions/lisa.py` instead of the usual `pygid.ExpParams(ai=...)`
+path:
+
+- `lisa.get_lisa_ExpParams` reads `alpha`/`beta`/`stth` fresh every frame
+  (via the same per-frame motor reader the other setups use for their
+  incidence angle) and combines them with the poni's own detector tilt
+  into one rotation stack via `pygid.calc_rots`.
+- `lisa.apply_lisa_matrix_kwargs` overrides the `CoordMaps` matrix's
+  `radial_range`/`angular_range`/`dq`/`dang` from `conversions.det2pol`'s
+  own config, since LISA has no `det2q_gid` q_xy/q_z box to derive them
+  from - set those under `MLGID.pygid.conversions.det2pol`, not at the
+  top `MLGID.pygid` level.
+- The motor paths (`LISA_MOTORS`), their reader (`LISA_MOTORS_READER`),
+  and the fixed calibration offset (`BETA_ALIGN`) are hardcoded constants
+  in `lisa.py`, not config fields - edit them there for a different LISA
+  beamtime/motor naming.
+- `px_size` doesn't need to be set anywhere: `pygid.ExpParams` reads it
+  straight from the poni file's `Detector_config` JSON block.
+
+Since the geometry can genuinely differ every frame, `get_pygidCoordMaps`
+recomputes the matrix whenever it does - but its disk cache is keyed by
+the full geometry's content hash, so frames that land on the same
+orientation (not uncommon run to run, or within a scan) reuse the cached
+matrix instead of recomputing it.
+
 ## Writing a custom reader function
 
 Three config fields point at swappable Python functions by dotted path
@@ -274,10 +305,3 @@ running EWOKS worker. `tests/stubs/` provides lightweight stand-ins for
 their real dependency chains (PyTorch, CUDA, onnxruntime-gpu, pymatgen) -
 that's why the install above uses `--no-deps` plus an explicit, lightweight
 package list instead of `pip install ".[test]"`.
-
-## Known limitations
-
-- **`MLGID.pygid.is_lisa: true` is unimplemented.** `lisa.py` is an empty
-  placeholder; `pygid_utils.get_pygidExpParams` just returns `None` for the
-  LISA branch, which crashes the very next step. Leave `is_lisa: false`
-  until this is filled in.
