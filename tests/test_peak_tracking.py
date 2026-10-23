@@ -158,8 +158,8 @@ def test_finalize_peak_tracking_builds_and_saves_table(monkeypatch):
     table = saved["tracked_peaks"]
     assert len(table) == 1  # one surviving track
     assert table["CIF"][0] == b"unmatched"
-    for frame in range(3):
-        assert table[f"frame{str(frame).zfill(5)}"][0] == 0  # local_id 0 every frame
+    assert list(table["frame_list"][0]) == [0, 1, 2]
+    assert list(table["peak_list"][0]) == [0, 0, 0]  # local_id 0 every frame
 
 
 def test_finalize_peak_tracking_is_noop_when_disabled(monkeypatch):

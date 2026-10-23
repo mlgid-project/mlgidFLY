@@ -8,6 +8,7 @@ package, not just be importable. Keep this in sync with mlgidbase's
 peak_operations.py if that implementation changes.
 """
 import numpy as np
+import h5py
 
 _IOU_BLOCK_TARGET_BYTES = 1_000_000_000
 _IOU_BYTES_PER_PAIR = 64
@@ -58,11 +59,17 @@ def _iou_edges_blocked(boxes, threshold, frame_num=None, window_size=None):
     return np.concatenate(edges_i), np.concatenate(edges_j)
 
 
-def build_tracked_peaks_dtype(n_frames):
+def build_tracked_peaks_dtype(n_frames=None):
     """Dtype for the tracked-peaks table: id, CIF/h/k/l (phase attribution,
-    'unmatched'/NaN if none), then one column per frame holding that track's
-    fitted-peak id in that frame (NaN if absent)."""
-    frame_fields = [(f"frame{str(i).zfill(5)}", "f4") for i in range(n_frames)]
-    return np.dtype(
-        [("id", "i4"), ("CIF", "S64"), ("h", "f4"), ("k", "f4"), ("l", "f4")] + frame_fields
-    )
+    'unmatched'/NaN if none), then `frame_list`/`peak_list` -- parallel
+    variable-length arrays holding, per track, the frames it has a member in
+    and that frame's fitted-peak id (`peak_list` uses the same name and
+    convention as the `peak_list` vlen field already used for matched peaks).
+
+    n_frames is accepted (unused) so existing positional callers don't
+    need to change."""
+    vlen_int = h5py.vlen_dtype(np.int32)
+    return np.dtype([
+        ("id", "i4"), ("CIF", "S64"), ("h", "f4"), ("k", "f4"), ("l", "f4"),
+        ("frame_list", vlen_int), ("peak_list", vlen_int),
+    ])

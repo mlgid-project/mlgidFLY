@@ -331,32 +331,40 @@ def finalize_peak_tracking(config, scan_params):
     entry = config['MLGID']['pygid'].get('entry', 'entry')
     output_filename = scan_params['output_filename']
 
-    # Same n_frames convention as the from-file batch tracker (the NeXus
-    # entry's declared frame count), not just the highest frame that
-    # happened to have a fitted peak -- keeps the table format identical
-    # whether it was built live or from file afterward.
-    n_frames = mlgidBASE(filename=output_filename).entry_dict[entry]['shape'][0]
-
     frame_num = state['frame_num']
     local_id = state['local_id']
     matches = state['matches']
 
-    tracked_peaks_dtype = build_tracked_peaks_dtype(n_frames)
-    tracked_peaks = np.full(len(components), np.nan, dtype=tracked_peaks_dtype)
+    # frame_list/peak_list are variable-length per track (not one column
+    # per frame): a fixed column per frame hits HDF5's 64KB object-header
+    # limit past ~1000 frames, which a live/fly scan can easily reach.
+    tracked_peaks_dtype = build_tracked_peaks_dtype()
+    tracked_peaks = np.empty(len(components), dtype=tracked_peaks_dtype)
+    for track_id in range(len(components)):
+        tracked_peaks['frame_list'][track_id] = np.empty(0, dtype=np.int32)
+        tracked_peaks['peak_list'][track_id] = np.empty(0, dtype=np.int32)
+    tracked_peaks['h'] = np.nan
+    tracked_peaks['k'] = np.nan
+    tracked_peaks['l'] = np.nan
 
     for track_id, members in enumerate(components):
         tracked_peaks['id'][track_id] = track_id
         tracked_peaks['CIF'][track_id] = b"unmatched"
 
+        frames_list, peak_list_list = [], []
         votes, max_prob = Counter(), {}
         for member in members:
             frame = int(frame_num[member])
             lid = int(local_id[member])
-            tracked_peaks[f"frame{str(frame).zfill(5)}"][track_id] = lid
+            frames_list.append(frame)
+            peak_list_list.append(lid)
             for cif, h, k, l, prob in matches.get(member, []):
                 key = (cif, h, k, l)
                 votes[key] += 1
                 max_prob[key] = max(prob, max_prob.get(key, -1.0))
+
+        tracked_peaks['frame_list'][track_id] = np.asarray(frames_list, dtype=np.int32)
+        tracked_peaks['peak_list'][track_id] = np.asarray(peak_list_list, dtype=np.int32)
 
         if votes:
             cif, h, k, l = max(votes, key=lambda key: (votes[key], max_prob[key]))
