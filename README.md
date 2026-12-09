@@ -68,6 +68,19 @@ it, controlled by `EWOKS.EWOKS_CONFIG_URI` in `config_mlgid.yaml`:
   `celeryconfig_redis.py`): submits via `ewoksjob.client.submit` to a
   Celery worker consuming `EWOKS.queue`, which actually runs the task.
 
+By default `submit_mlgid_pipeline` blocks until the whole scan has been
+processed, in both modes - fine for a script, but wrong for anything that
+must not stall while the scan is still running (a BLISS scan hook, a
+listener triggering processing at scan start). Pass `wait=False` to
+return right after submission instead, without waiting for the result;
+the worker then processes frames live as they arrive from the still-
+running scan, independently of the caller. `wait=False` only changes
+queued-mode behavior - local execution has no worker to hand off to, so
+it always runs synchronously regardless. `submit_mlgid_pipeline` returns
+the task's result by default (`wait=True`); with `wait=False` in queued
+mode, it returns the `ewoksjob` future instead, without waiting - call
+`.result()` on it yourself later if you need the outcome.
+
 For installing/configuring the broker and worker (Redis/Celery), and the
 general EWOKS task/workflow model this package builds on, see the
 [EWOKS developer documentation](https://ewoksfordevs.readthedocs.io/en/stable/#/70).
@@ -77,6 +90,64 @@ engine-specific kwargs (e.g. `{pool_type: "thread"}` for `"ppf"` or
 `{scheduler: "multithreading"}` for `"dask"` - both engines default to a
 multiprocessing-based pool, which can't spawn child processes from inside
 a Celery prefork worker).
+
+### Minimal setup for local development (any beamline-style config)
+
+Enough to run queued-mode against configs like `config_mlgid_ESRF.yaml` or
+the LISA setup, without any site infrastructure - three terminals:
+
+```bash
+redis-server                                                    # broker + result backend
+ewoksjob --config=<path-to>.celeryconfig_redis worker            # runs mlgidfly.executor.main
+export FLOWER_UNAUTHENTICATED_API="true"
+ewoksjob --config=<path-to>.celeryconfig_redis monitor           # Flower, http://127.0.0.1:5555
+```
+
+with `EWOKS.EWOKS_CONFIG_URI` in `config_mlgid.yaml` pointing at the same
+`celeryconfig_redis.py` (`broker_url`/`result_backend` on that Redis).
+This is what development and testing of mlgidFLY itself uses - it isn't a
+production deployment, just the minimum needed to exercise the queued
+path (`ewoksjob.client.submit`, `wait=False`, a real worker) instead of
+local `execute_graph`. How a given beamline's own acquisition system
+actually triggers `submit_mlgid_pipeline` for a scan is site-specific and
+not something this README documents.
+
+### Lab source example: a BLISS instrument with its own Celery worker
+
+One real deployment pattern, run in production at a lab-source
+instrument (Xeuss 2.0, Uni Tübingen) under BLISS, generalizes like this:
+
+- A **listener** process (not part of mlgidFLY) watches BLISS's scan
+  store for new scans flagged with a chosen `scan_info` key (e.g.
+  `{"trigger_workflow": True}`), skips anything not relevant (not saved,
+  missing the expected detector), and otherwise builds the same
+  `scan_params` `submitter.set_scan_params` would and submits the ewoks
+  job itself via `ewoksjob.client.submit` - **without** calling
+  `submit_mlgid_pipeline`/waiting for it, so the scan isn't blocked.
+- A small set of **BLISS macros** wrap the normal scan commands
+  (`loopscan`, `ascan`, `sct`) to set that `scan_info` flag, so measuring
+  with or without on-the-fly processing is just a different command name -
+  nothing is installed into the BLISS session/environment itself.
+- The actual processing stack (`pip install -e ".[worker]"` and its
+  dependencies, including PyTorch) lives in a **separate environment**
+  from BLISS's own (e.g. a dedicated conda env), with its own Celery
+  broker/result-backend Redis - a different instance from BLISS's own
+  data-store Redis, since the two serve unrelated purposes.
+- **Process supervision** (Celery worker, Flower, the listener, and the
+  broker if self-hosted) is handled by a process manager (e.g.
+  supervisor) with its own log rotation and a oneshot system-service
+  entry point for autostart at boot - restarting the worker is how code
+  or config changes take effect, since `-e` keeps the worker's imports
+  live but doesn't reload an already-running process.
+- A detector that isn't a Lima-managed image needs `EWOKS.lima_name` set
+  to its counter name and `EWOKS.memory_reader_function` pointed at a
+  reader that asks for it as a counter (see [Writing a custom reader
+  function](#writing-a-custom-reader-function)) - this is what
+  `user_extensions.iter_bliss_scan_data_from_memory_Xeuss` exists for.
+
+This is a real, working pattern, not a guess - but the specific services,
+paths, and process manager are a site choice, not something mlgidFLY
+prescribes.
 
 ## Quick start
 
@@ -146,14 +217,14 @@ section covers what's not obvious from the file itself.
 |---|---|
 | `base_dir` | Root folder for the experiment. |
 | `config_dir` | Relative to `base_dir`; holds `mask_path`/`poni_path`/detection & matching config files, plus `matrices/`, `smpl_metadata/`, `info/` (auto-created by `setup_env`). |
-| `raw_dir` / `processed_dir` | Relative to `base_dir`. Output paths are built by substring-replacing `raw_dir` with `processed_dir/<sample name>` in the input filename. |
+| `raw_dir` / `processed_dir` | Relative to `base_dir`. Output paths are built by substring-replacing `raw_dir` with `processed_dir/<sample name>` in the input filename, with the scan number appended to the result filename (`<name>_scan<NNNN>_result.h5`) - a raw data file commonly holds many scans (e.g. BLISS writes one file per dataset, many scans inside it), so without the scan number every scan of that file would overwrite the same result file. |
 | `redis_url` / `beacon_url` | Bliss device access (live mode only). |
 
 Call `setup_env(config)` (`config.py`) before running to validate
 `base_dir`/`raw_dir`/`processed_dir` exist and get upfront warnings about
 missing `mask_path`/`poni_path`/detection/matching config files - note this
-isn't called automatically by `submitter.py` (see
-[Known limitations](#known-limitations)).
+isn't called automatically by `submitter.py`, so call it yourself once
+per deployment (or whenever `config_mlgid.yaml` changes).
 
 ### `EWOKS`
 
@@ -164,7 +235,8 @@ isn't called automatically by `submitter.py` (see
 | `EWOKS_CONFIG_URI` | Celery config file; unset = local/synchronous execution. |
 | `queue` | Celery queue name (queued mode only). |
 | `lima_name` | Detector name to read. |
-| `data_reader_function` | `"module.function"` or `null` - see [Writing a custom reader function](#writing-a-custom-reader-function). |
+| `data_reader_function` | `"module.function"` or `null` - file-mode image reader, see [Writing a custom reader function](#writing-a-custom-reader-function). |
+| `memory_reader_function` | `"module.function"` or `null` - live/memory-mode image reader, same section. |
 | `retry_timeout_memory` / `retry_timeout_file` / `retry_period` | Frame-read retry behavior (seconds). |
 | `save_scan_info` | Save `scan_info` as `config_dir/info/<scan_key>.json` before running. |
 
@@ -268,12 +340,24 @@ matrix instead of recomputing it.
 
 ## Writing a custom reader function
 
-Three config fields point at swappable Python functions by dotted path
+Four config fields point at swappable Python functions by dotted path
 (`"module.function"`, resolved via `data_iterator.resolve_data_reader_function`):
 
-- `EWOKS.data_reader_function` - image reader, called as
+- `EWOKS.data_reader_function` - file-mode image reader, called as
   `reader(filename, scan_nb, lima_names=[...], counter_names=[...], retry_timeout=..., retry_period=...)`,
-  must return/yield `{lima_name: image}` dicts.
+  must return/yield `{lima_name: image}` dicts. Defaults to
+  `ewoksdata.data.bliss.iter_bliss_scan_data`, which already matches
+  `lima_name` against either a Lima image stream or a plain counter.
+- `EWOKS.memory_reader_function` - live/memory-mode image reader, called
+  as `reader(scan_key, lima_names=[...], counter_names=[...], retry_timeout=..., retry_period=...)`,
+  same return shape. Defaults to
+  `ewoksdata.data.blissdata.iter_bliss_scan_data_from_memory`, which -
+  unlike the file-mode default - only matches `lima_names` against Lima
+  streams: a detector image that is a plain counter stream in memory mode
+  (e.g. read through camserver without Lima, like the Xeuss 2.0's Pilatus)
+  needs this overridden - see `user_extensions.iter_bliss_scan_data_from_memory_Xeuss`
+  for the pattern (move the name from `lima_names` into `counter_names`
+  before delegating to the real reader).
 - `MLGID.pygid.angle_of_incidence_reader` - called as
   `reader(input_filename, scan_nb, motor_path, frame_idx)`, must return a
   float.
@@ -284,7 +368,11 @@ Three config fields point at swappable Python functions by dotted path
 If the dotted path is set but the module/function can't be found, this
 **raises** rather than silently falling back - a broken config fails
 loudly. Leaving a field unset (`null`) uses the built-in default reader.
-See `user_extensions/` for the P08 and ID10 beamline implementations.
+See `user_extensions/` for the P08, ID10 and Xeuss 2.0 beamline
+implementations. The incidence-angle readers themselves also raise
+(rather than returning a guessed `0`) when the value can't be read after
+retrying for a while - a wrong incidence angle would otherwise silently
+corrupt every q-value that frame computes.
 
 ## Running the tests
 

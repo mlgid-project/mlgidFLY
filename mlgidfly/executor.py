@@ -45,6 +45,7 @@ def main(
                        retry_timeout_file=config["EWOKS"].get("retry_timeout_file", 300),
                        retry_period=config["EWOKS"].get("retry_period", 1),
                        data_reader_function=config["EWOKS"].get("data_reader_function"),
+                       memory_reader_function=config["EWOKS"].get("memory_reader_function"),
                        )
     ):
         frame_params = {

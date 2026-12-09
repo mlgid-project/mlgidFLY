@@ -1,0 +1,227 @@
+ENV:
+  base_dir: "/data/visitor/<proposal>/id10-surf/<date>"  # set to this beamtime's proposal folder
+  config_dir: "SCRIPTS/prod_config"  # must match examples/macros_ESRF.py's PROD_CONFIG_SUBPATH folder
+  raw_dir: "RAW_DATA"
+  processed_dir: "PROCESSED_DATA"
+  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
+  beacon_url: "localhost:25000"  # this beamline's Beacon - set per deployment
+
+EWOKS:
+  queue: "mlgid"  # as in the old macros_ESRF_2026.py: submit(..., queue="mlgid")
+  EWOKS_CONFIG_URI: "/path/to/celeryconfig.py"  # Celery config file for the mlgid worker - set per deployment
+  task_identifier: "mlgidfly.executor.main"
+  engine: "core"  # ewoks execution engine: "core", "dask", or "ppf"
+  engine_options: {}  # extra kwargs forwarded to ewoks.execute_graph, e.g.
+    # {pool_type: "thread"} for engine "ppf", {scheduler: "multithreading"} for "dask"
+  lima_name: "eiger4m"
+  data_reader_function: null
+  retry_timeout_memory: 10
+  retry_timeout_file: 10
+  retry_period: 1
+  save_scan_info: true
+
+MLGID:
+  pygid:
+    mask_path: "mask.edf"  # as in macros_ESRF_2026.py's example_parameters
+    poni_path: "laB6_2026_03_12.poni"  # as in macros_ESRF_2026.py's example_parameters
+    flipud: true
+    fliplr: true
+    transp: false
+    hor_positive: true
+    vert_positive: true
+    angle_of_incidence_motor: "/instrument/positioners/chi"  # ID10: chi, not om
+    angle_of_incidence_reader: "mlgidfly.user_extensions.get_angle_of_incidence_ID10"
+    conversions:
+      det2q_gid:
+        run: true
+        q_xy_range:
+          - 0
+          - 3
+        q_z_range:
+          - 0
+          - 3
+        dq: 0.002
+        entry: "entry"
+      det2pol_gid:
+        run: false
+        radial_range:
+          - 0
+          - 3
+        angular_range:
+          - 0
+          - 90
+        dq: null
+        entry: "entry_polar"
+      radial_profile_gid:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_radial"
+      azim_profile_gid:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_azim"
+      horiz_profile_gid:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_horiz"
+      vert_profile_gid:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_vert"
+      det2q:
+        run: false
+        q_x_range:
+          - 0
+          - 2.5
+        q_y_range:
+          - 0
+          - 2.5
+        dq: null
+        entry: "entry"
+      det2pol:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        entry: "entry_polar"
+      radial_profile:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_radial"
+      azim_profile:
+        run: false
+        radial_range: null
+        angular_range: null
+        dq: null
+        dang: null
+        entry: "entry_azim"
+      horiz_profile:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_horiz"
+      vert_profile:
+        run: false
+        q_xy_range: null
+        q_z_range: null
+        dq: null
+        entry: "entry_vert"
+    is_lisa: false
+  mlgidDETECT:
+    run: true
+    save_polar: true
+    config_file: "dino.yaml"
+    config_dict:
+      PREPROCESSING:
+        LOG: true
+        HISTOGRAMEQUALIZATION: true
+  pygidFIT:
+    run: true
+    crit_angle: 0  # as in macros_ESRF_2026.py's example_parameters (fit_params)
+    clustering_distance_rings: 7
+    clustering_distance_peaks: 7
+    clustering_extend: 2
+  mlgidMATCH:
+    run: true
+    prepr_cifs_file: "prepr_cifs.pickle"
+    peaks_type:  # as in macros_ESRF_2026.py's example_parameters (match_params)
+    - "rings"
+    threshold:
+    - 0.5
+  peak_tracking:
+    run: true
+    threshold: 0.8
+    window_size: 10
+    length: 3
+  visualization:  # as in macros_ESRF_2026.py's example_parameters (plot_params)
+    png_every_n_frames: 10
+    clims: null
+    savefig_dpi: 200
+    detected_params:
+      plot: false
+      line_width: 0.5
+      line_style: "--"
+      line_color: "black"
+    fitted_params:
+      plot: false
+      plot_segments: true
+      marker: "o"
+      marker_size: 50
+      marker_facecolor: "none"
+      marker_edgecolor: "bone"
+      plot_rings: true
+      line_width: 1
+      line_style: "--"
+      line_color: "bone"
+    matched_params:
+      plot: true
+      plot_segments: true
+      marker: ["s"]
+      marker_size: [50]
+      marker_facecolor: ["none"]
+      marker_edgecolor: ["green", "red"]
+      plot_rings: true
+      line_width: [1]
+      line_style: ["--"]
+      line_color: ["green"]
+      legend: true
+  metadata:
+    exp_metadata:
+      metadata:
+        source_type: "synchrotron"
+        source_name: "ESRF"
+        instrument_name: "ID10-SURF"
+        detector: "eiger4m"
+        measurement_technique: "GIWAXS"
+        measurement_mode: "in situ"
+      motors_from_memory: # not tested
+        - epoch
+        - mon
+      motors_from_file:
+        mon: "/measurement/mon"
+        end_time: "/end_time"
+        start_time: "/start_time"
+      metadata_reader: "mlgidfly.user_extensions.read_exp_params_ID10"
+    user_info:
+    - field_name: "user_0"
+      name: "Dr Dmitry Lapkin"
+      role: "Data conversion"
+      affiliation: "Institut für Angewandte Physik - Universität Tübingen"
+      address: "Auf der Morgenstelle 10, 72076 Tübingen, Germany"
+      telephone_number: "+49 (07071) 29 76330"
+      email: "dmitry.lapkin-AT-uni-tuebingen.de"
+      ORCID: "0000-0003-0680-8740"
+    - field_name: "user_1"
+      name: "Ainur Abukaev"
+      role: "Data analyst"
+      affiliation: "Institut für Angewandte Physik - Universität Tübingen"
+      address: "Auf der Morgenstelle 10, 72076 Tübingen, Germany"
+      telephone_number: "+49 (07071) 29 76330"
+      email: "ainur.abukaev-AT-uni-tuebingen.de"
+      ORCID: "0000-0002-7164-5688"
+    beamtime_info:  # proposal-specific - fill in per beamtime
+      description: null
+      proposal_id: null
+      beamtime_id: null
+      principal_investigator: null
+      title: null
+      DOI: null
+    techniques_information:
+    - name: "grazing incidence wide angle x-ray scattering"
+      pid: "http://purl.org/pan-science/PaNET/PaNET01316"
+    - name: "x-ray diffraction"
+      pid: "http://purl.org/pan-science/PaNET/PaNET01216"

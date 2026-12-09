@@ -31,7 +31,7 @@ def read_motor_from_file(config, scan_params, frame_params):
 
 def read_angle_of_incidence_from_file(config_pygid, scan_params, frame_params):
     reader = resolve_data_reader_function(config_pygid.get('angle_of_incidence_reader'),
-                                          "user_extensions.get_angle_of_incidence_P08.py")
+                                          "mlgidfly.user_extensions.get_angle_of_incidence_P08")
     frame_params['angle_of_incidence'] = reader(
         scan_params["input_filename"],
         scan_params["scan_nb"],
@@ -39,23 +39,27 @@ def read_angle_of_incidence_from_file(config_pygid, scan_params, frame_params):
         frame_params['frame_idx'])
 
     if frame_params['angle_of_incidence'] is None:
-        logger.warning('Angle of_incidence is None. Use 0.')
-        frame_params['angle_of_incidence'] = 0
+        # A wrong (0) incidence angle silently corrupts every q-value this
+        # frame computes - fail loudly instead.
+        raise ValueError(
+            f"angle_of_incidence_reader returned None for frame {frame_params['frame_idx']} "
+            f"of scan {scan_params['scan_nb']}"
+        )
 
 def read_metadata_from_file(exp_metadata_config, scan_params, frame_params):
     if exp_metadata_config is None:
         return
+    exp_metadata_config['metadata']['filename'] = scan_params['input_filename']
     motor_dict = exp_metadata_config.get('motors_from_file')
     if motor_dict is None:
         return
     reader = resolve_data_reader_function(exp_metadata_config.get('metadata_reader'),
-                                          "user_extensions.read_exp_params_P08.py")
+                                          "mlgidfly.user_extensions.read_exp_params_P08")
     exp_params = reader(scan_params["input_filename"],
         scan_params["scan_nb"],
         frame_params['frame_idx'],
         motor_dict)
     exp_metadata_config['metadata'].update(exp_params)
-    exp_metadata_config['metadata']['filename']=scan_params['input_filename']
     exp_metadata_config['extend_fields'] = list(key for key in exp_params.keys() if key not in ['start_time', 'end_time'])
 
 def set_metadata(config, scan_params, frame_params):

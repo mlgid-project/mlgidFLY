@@ -12,7 +12,20 @@ from .fs_utils import make_subfolders, find_smpl_metadata, resolve_env_dirs, to_
 import logging
 logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(name)s - %(message)s")
 
-def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str = None, **engine_options):
+def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str = None,
+                           wait: bool = True, **engine_options):
+    """Build and submit the mlgid ewoks workflow for one scan.
+
+    `wait` only matters in queued mode (EWOKS.EWOKS_CONFIG_URI set): when
+    True (default), blocks until the Celery worker finishes the whole scan
+    and returns its result - unchanged from before. When False, returns the
+    ewoksjob future right after submission, without waiting - for a caller
+    (e.g. a BLISS scan hook, or a listener) that must not stall while the
+    scan is still running; the worker then processes frames live as they
+    arrive, independently of the caller. Local execution (EWOKS_CONFIG_URI
+    unset) has no worker to hand off to, so it always runs the whole
+    pipeline synchronously regardless of `wait`.
+    """
     config = make_full_paths(config)
 
     if engine is None:
@@ -55,12 +68,16 @@ def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str =
         os.environ["EWOKS_CONFIG_URI"] =  config['EWOKS']["EWOKS_CONFIG_URI"]
         logging.info(f"Submission  to {config['EWOKS']['EWOKS_CONFIG_URI']}")
         future = submit(args=(workflow,), kwargs=kwargs)
+        if not wait:
+            logging.info("Not waiting for the result - job id: %s", future.uuid)
+            return future
         result = future.result(timeout=None)
     else:
         logging.info("Local execution")
         result = execute_graph(workflow, **kwargs)
 
     print(result)
+    return result
 
 
 def set_scan_params(scan_info, scan_key, config):
@@ -73,19 +90,20 @@ def set_scan_params(scan_info, scan_key, config):
 
     # define filenames
     scan_params["input_filename"] = scan_info['filename']
-    scan_params["output_filename"] = (str(scan_info['filename'])
-                                      .replace(".h5", "_result.h5")
-                                      .replace(".nxs", "_result.h5")
-                                      .replace(".edf", "_result.h5")
-                                      .replace(".tiff", "_result.h5")
-                                      .replace(config['ENV']['raw_dir'], config['ENV']['processed_dir'])) #+f"/{scan_info["name"]}"
+    # scan_nb in the name: a raw data file commonly holds many scans (BLISS
+    # writes one file per dataset, many "<scan_nb>.1" entries inside it), so
+    # without it every scan of that file would overwrite the same result file.
+    raw_path = Path(str(scan_info['filename']).replace(config['ENV']['raw_dir'], config['ENV']['processed_dir']))
+    scan_params["output_filename"] = str(
+        raw_path.with_name(f"{raw_path.stem}_scan{scan_info['scan_nb']:04d}_result.h5")
+    )
     if str(Path(scan_params["output_filename"]).parent) == str(Path(config['ENV']['base_dir']) / config['ENV']['processed_dir']):
         scan_params["output_filename"] = str(Path(scan_params["output_filename"]).parent / scan_info["name"] / Path(scan_params["output_filename"]).name)
 
     make_subfolders(Path(scan_params["output_filename"]).parent, ("plots", "workflows"))
     scan_params["convert_destination"] = str(Path(scan_params["output_filename"]).parent / "workflows" / f"{scan_info['name']}.json")
     config_dir = resolve_env_dirs(config)['config_dir']
-    scan_params["smpl_metadata_filename"] = find_smpl_metadata(config_dir / 'smpl_metadata', scan_info["name"])
+    scan_params["smpl_metadata_file"] = find_smpl_metadata(config_dir / 'smpl_metadata', scan_info["name"])
 
     return scan_params
 

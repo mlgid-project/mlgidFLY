@@ -33,7 +33,7 @@ def resolve_data_reader_function(dotted_path, default=iter_bliss_scan_data):
 
 def _iter_data(filename: str, scan_nb: int, lima_name, scan_key=None,
               retry_timeout_memory=3600,  retry_timeout_file=300, retry_period=1,
-              data_reader_function=None):
+              data_reader_function=None, memory_reader_function=None):
     if scan_key:
         logger.info("Iterating from memory")
         kwargs = dict(
@@ -42,7 +42,10 @@ def _iter_data(filename: str, scan_nb: int, lima_name, scan_key=None,
             retry_timeout=retry_timeout_memory,  # time between two Lima images + some margid
             retry_period=retry_period,
         )
-        yield from iter_bliss_scan_data_from_memory(scan_key, **kwargs)
+        reader = resolve_data_reader_function(
+            memory_reader_function, default=iter_bliss_scan_data_from_memory
+        )
+        yield from reader(scan_key, **kwargs)
     else:
         logger.info("Iterating from file")
         kwargs = dict(

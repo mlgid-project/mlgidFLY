@@ -39,20 +39,37 @@ def iter_bliss_scan_data_ID10(*args, **kwargs) -> Iterator[dict]:
             yield {lima_name: image}
 
 
+AOI_TIMEOUT = 60  # s to wait for the file/scan/point to be written (live processing)
+AOI_PERIOD = 0.5  # s between tries
+
+
+def _read_angle_of_incidence_ID10(input_filename, scan_nb, motor_path, frame_idx):
+    with h5py.File(input_filename, mode="r", locking=False) as hf:
+        dset = hf[f'{scan_nb}.1'][motor_path]
+        if dset.ndim == 0:
+            return dset[()]
+        return dset[frame_idx]
+
+
 def get_angle_of_incidence_ID10(input_filename, scan_nb, motor_path, frame_idx):
+    """Incidence angle for frame frame_idx of scan scan_nb.
+
+    Retries for up to AOI_TIMEOUT s (the point may not be written yet during
+    live processing), then raises - a wrong (0) incidence angle must not be
+    used silently, since it silently corrupts every q-value this frame computes.
+    """
     motor_path = motor_path.lstrip('/')
-    try:
-        with h5py.File(input_filename, mode="r", locking=False) as hf:
-            dset = hf[f'{scan_nb}.1'][motor_path]
-            try:
-                if dset.ndim == 0:
-                    return dset[()]
-                else:
-                    return dset[frame_idx]
-            except Exception as ex:
-                raise RetryError from ex
-    except Exception:
-        return 0
+    t0 = time.time()
+    while True:
+        try:
+            return _read_angle_of_incidence_ID10(input_filename, scan_nb, motor_path, frame_idx)
+        except Exception as ex:
+            if time.time() - t0 > AOI_TIMEOUT:
+                raise RetryError(
+                    f"angle of incidence: motor {motor_path!r} for point {frame_idx} of scan "
+                    f"{scan_nb} not found in {input_filename} after {AOI_TIMEOUT} s"
+                ) from ex
+            time.sleep(AOI_PERIOD)
 
 
 def _get_motor_value_ID10(input_filename, scan_nb, frame_idx, motor_name):

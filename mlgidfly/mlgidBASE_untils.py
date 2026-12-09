@@ -448,9 +448,11 @@ def _plot_result(analysis, config_visualization, scan_params, frame_params):
         return
 
     analysis.plot_analysis_results(
-        detected_params=config_visualization.get("detected_params"),
-        fitted_params=config_visualization.get("fitted_params"),
-        matched_params=config_visualization.get("matched_params"),
+        # mlgidbase.check_valid_data does e.g. detected_params.get('plot', True) -
+        # {} rather than None, so an unconfigured plot type doesn't crash it.
+        detected_params=config_visualization.get("detected_params") or {},
+        fitted_params=config_visualization.get("fitted_params") or {},
+        matched_params=config_visualization.get("matched_params") or {},
         frame_num=None, entry=None,
         plot_result=False,
         clims=config_visualization.get('clims', None),
