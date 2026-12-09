@@ -18,7 +18,9 @@ dependencies = [
     # everything it imports: pygid, mlgidbase, mlgiddetect, pygidfit - and
     # their own PyTorch/CUDA dependencies) is the "worker" extra below.
     "ewoks",
-    "ewoksjob",
+    "ewoksjob[redis]",  # [redis]: the Celery broker/backend transport this
+                        # project's configs use - submit() needs it even on
+                        # the client side, not just in the worker.
     "ewoksutils",
     "pyyaml",
 ]
