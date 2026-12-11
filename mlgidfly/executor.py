@@ -33,7 +33,10 @@ def main(
         scan_params,
 ):
     logger.info("Job started")
-    os.environ["BEACON_HOST"] = config["ENV"]["beacon_url"]
+    # Unset beacon_url falls back to the worker's own environment instead of crashing.
+    beacon_url = config["ENV"].get("beacon_url")
+    if beacon_url:
+        os.environ["BEACON_HOST"] = beacon_url
     setup_environment()
 
     for frame_idx, scan_point_data in enumerate(

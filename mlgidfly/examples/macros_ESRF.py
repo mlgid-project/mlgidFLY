@@ -11,7 +11,7 @@ blocking the scan.
 
 Usage (from a BLISS session):
 
-    MLGID [1]: user_script_load("/data/visitor/<proposal>/id10-surf/<date>/SCRIPTS/macros_ESRF.py")
+    MLGID [1]: user_script_load("/home/opid10/ewoks/resources/macros_ESRF.py")
     MLGID [2]: user.register_mlgid_triggering()
     MLGID [3]: user.loopscan_with_analysis(10, 1)
 
@@ -20,19 +20,22 @@ Not merged into mlgidfly.user_extensions on purpose: unlike those readers
 imports bliss and only ever runs inside a BLISS session - loading it
 doesn't add that as an mlgidfly dependency.
 """
+import sys
 from pathlib import Path
 
 from bliss import current_session
 from bliss import setup_globals
 
-from mlgidfly.config import load_config
-from mlgidfly.submitter import submit_mlgid_pipeline
+try:
+    from mlgidfly.config import load_config
+    from mlgidfly.submitter import submit_mlgid_pipeline
+except ImportError:
+    MLGIDFLY_REPO_PATH = "/home/opid10/ewoks/resources/mlgidFLY"
+    sys.path.insert(0, MLGIDFLY_REPO_PATH)
+    from mlgidfly.config import load_config
+    from mlgidfly.submitter import submit_mlgid_pipeline
 
-# The packaged example config (config_mlgid_ESRF.yaml, next to this file).
-# Copy it to this beamtime's own SCRIPTS folder and edit ENV/EWOKS/poni/mask
-# for the real deployment, then point this at that copy instead - validate
-# with `python -m mlgidfly.config <path>` once per beamtime.
-CONFIG_PATH = Path(__file__).parent / "config_mlgid_ESRF.yaml"
+CONFIG_PATH = "/home/opid10/ewoks/resources/config_mlgid_ESRF.yaml"
 
 _REGISTERED = False
 

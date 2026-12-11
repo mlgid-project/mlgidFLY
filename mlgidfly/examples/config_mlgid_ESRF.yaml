@@ -1,10 +1,10 @@
 ENV:
   base_dir: "/data/visitor/<proposal>/id10-surf/<date>"  # set to this beamtime's proposal folder
-  config_dir: "SCRIPTS/prod_config"  # must match examples/macros_ESRF.py's PROD_CONFIG_SUBPATH folder
+  config_dir: "SCRIPTS/mlgid_prod"  # must match examples/macros_ESRF.py's PROD_CONFIG_SUBPATH folder
   raw_dir: "RAW_DATA"
   processed_dir: "PROCESSED_DATA"
-  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
-  beacon_url: "localhost:25000"  # this beamline's Beacon - set per deployment
+#  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
+#  beacon_url: "localhost:25000"  # this beamline's Beacon - set per deployment
 
 EWOKS:
   queue: "mlgid"  # as in the old macros_ESRF_2026.py: submit(..., queue="mlgid")
@@ -124,7 +124,7 @@ MLGID:
   mlgidDETECT:
     run: true
     save_polar: true
-    config_file: "dino.yaml"
+#    config_file: "dino.yaml"
     config_dict:
       PREPROCESSING:
         LOG: true
@@ -136,14 +136,14 @@ MLGID:
     clustering_distance_peaks: 7
     clustering_extend: 2
   mlgidMATCH:
-    run: true
+    run: false
     prepr_cifs_file: "prepr_cifs.pickle"
     peaks_type:  # as in macros_ESRF_2026.py's example_parameters (match_params)
     - "rings"
     threshold:
     - 0.5
   peak_tracking:
-    run: true
+    run: false
     threshold: 0.8
     window_size: 10
     length: 3
@@ -198,14 +198,6 @@ MLGID:
       metadata_reader: "mlgidfly.user_extensions.read_exp_params_ID10"
     user_info:
     - field_name: "user_0"
-      name: "Dr Dmitry Lapkin"
-      role: "Data conversion"
-      affiliation: "Institut für Angewandte Physik - Universität Tübingen"
-      address: "Auf der Morgenstelle 10, 72076 Tübingen, Germany"
-      telephone_number: "+49 (07071) 29 76330"
-      email: "dmitry.lapkin-AT-uni-tuebingen.de"
-      ORCID: "0000-0003-0680-8740"
-    - field_name: "user_1"
       name: "Ainur Abukaev"
       role: "Data analyst"
       affiliation: "Institut für Angewandte Physik - Universität Tübingen"
@@ -213,7 +205,7 @@ MLGID:
       telephone_number: "+49 (07071) 29 76330"
       email: "ainur.abukaev-AT-uni-tuebingen.de"
       ORCID: "0000-0002-7164-5688"
-    beamtime_info:  # proposal-specific - fill in per beamtime
+    beamtime_info:
       description: null
       proposal_id: null
       beamtime_id: null
@@ -223,5 +215,3 @@ MLGID:
     techniques_information:
     - name: "grazing incidence wide angle x-ray scattering"
       pid: "http://purl.org/pan-science/PaNET/PaNET01316"
-    - name: "x-ray diffraction"
-      pid: "http://purl.org/pan-science/PaNET/PaNET01216"
