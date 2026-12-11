@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from ewoksutils.task_utils import task_inputs
-from ewoks import execute_graph
 from ewoksjob.client import submit
 import os
 
@@ -74,6 +73,7 @@ def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str =
         result = future.result(timeout=None)
     else:
         logging.info("Local execution")
+        from ewoks import execute_graph
         result = execute_graph(workflow, **kwargs)
 
     print(result)

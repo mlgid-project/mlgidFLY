@@ -43,7 +43,7 @@ def test_submit_mlgid_pipeline_local_execution_builds_correct_payload(test_confi
         captured["kwargs"] = kwargs
         return {"main": "ok"}
 
-    monkeypatch.setattr("mlgidfly.submitter.execute_graph", fake_execute_graph)
+    monkeypatch.setattr("ewoks.execute_graph", fake_execute_graph)
 
     # No EWOKS_CONFIG_URI in the fixture config -> local (synchronous)
     # execution via execute_graph, not submit()/Celery.
@@ -62,7 +62,7 @@ def test_submit_mlgid_pipeline_engine_override_and_options(test_config, scan_inf
         captured["kwargs"] = kwargs
         return {}
 
-    monkeypatch.setattr("mlgidfly.submitter.execute_graph", fake_execute_graph)
+    monkeypatch.setattr("ewoks.execute_graph", fake_execute_graph)
 
     submit_mlgid_pipeline(scan_info, "scan_key_1", test_config, engine="ppf", pool_type="thread")
 
@@ -109,21 +109,18 @@ def test_submit_mlgid_pipeline_wait_true_still_blocks_for_result(test_config, sc
     monkeypatch.delenv("EWOKS_CONFIG_URI", raising=False)
 
 
-def test_submit_mlgid_pipeline_saves_scan_info_when_configured(test_config, scan_info):
+def test_submit_mlgid_pipeline_saves_scan_info_when_configured(test_config, scan_info, monkeypatch):
     from mlgidfly.fs_utils import resolve_env_dirs
-    import mlgidfly.submitter as submitter_module
 
     # Avoid actually running a graph for this test - only save_scan_info's
-    # side effect is under test here.
+    # side effect is under test here. execute_graph is imported lazily
+    # inside submit_mlgid_pipeline (see submitter.py), so patch its source
+    # (ewoks.execute_graph), not a module-level name on mlgidfly.submitter.
     def fake_execute_graph(workflow, **kwargs):
         return {}
 
-    orig = submitter_module.execute_graph
-    submitter_module.execute_graph = fake_execute_graph
-    try:
-        submit_mlgid_pipeline(scan_info, "scan_key_1", test_config)
-    finally:
-        submitter_module.execute_graph = orig
+    monkeypatch.setattr("ewoks.execute_graph", fake_execute_graph)
+    submit_mlgid_pipeline(scan_info, "scan_key_1", test_config)
 
     dirs = resolve_env_dirs(make_full_paths(test_config))
     saved = dirs["config_dir"] / "info" / "scan_key_1.json"
