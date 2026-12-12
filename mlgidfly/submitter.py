@@ -66,7 +66,8 @@ def submit_mlgid_pipeline(scan_info: dict, scan_key, config: dict, engine: str =
     if config['EWOKS'].get("EWOKS_CONFIG_URI") is not None:
         os.environ["EWOKS_CONFIG_URI"] =  config['EWOKS']["EWOKS_CONFIG_URI"]
         logging.info(f"Submission  to {config['EWOKS']['EWOKS_CONFIG_URI']}")
-        future = submit(args=(workflow,), kwargs=kwargs)
+        #future = submit(args=(workflow,), kwargs=kwargs)
+        future = submit(args=(workflow,), kwargs=kwargs, queue=config['EWOKS'].get('queue'))
         if not wait:
             logging.info("Not waiting for the result - job id: %s", future.uuid)
             return future
