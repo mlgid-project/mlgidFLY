@@ -140,8 +140,12 @@ def run_pipeline(conversion, config_mlgid, scan_params, frame_params):
     if config_mlgid.get('mlgidDETECT', {}).get('run', False):
         try:
             _run_detection(analysis, config_mlgid['mlgidDETECT'], scan_params, frame_params)
-        except:
-            logger.warning("Detection has failed!")
+        except MemoryError:
+            # Out of memory must stop the job, not be logged and carried on with
+            # frame after frame on a worker that is already exhausted.
+            raise
+        except Exception:
+            logger.exception("Detection has failed for frame %s", frame_params.get('frame_idx'))
             analysis.img_container_detect_list = []
     else:
         analysis.img_container_detect_list = []
@@ -149,8 +153,10 @@ def run_pipeline(conversion, config_mlgid, scan_params, frame_params):
     if config_mlgid.get('pygidFIT', {}).get('run', False):
         try:
             _run_fitting(analysis, config_mlgid['pygidFIT'])
-        except:
-            logger.info("fitting has failed!")
+        except MemoryError:
+            raise
+        except Exception:
+            logger.exception("Fitting has failed for frame %s", frame_params.get('frame_idx'))
             analysis.img_container_detect_list = []
             analysis.img_container_fit_list = []
     else:
@@ -396,8 +402,8 @@ def load_inference(analysis):
     try:
         from mlgiddetect.inference import Inference
         analysis.imp_detect = Inference(analysis.config_detect)
-    except:
-        raise ValueError("Detection failed. Couldn't load the model.")
+    except Exception as e:
+        raise ValueError("Detection failed. Couldn't load the model.") from e
 
 def load_config(config, model_type=None):
     """
@@ -447,6 +453,21 @@ def _plot_result(analysis, config_visualization, scan_params, frame_params):
     if frame_params['frame_idx'] % config_visualization['png_every_n_frames'] != 0:
         return
 
+    # mlgidbase saves the figure but never closes it, and pyplot keeps every
+    # open figure alive. A long-lived Celery worker plotting a detector image
+    # every few frames then grows until the machine runs out of memory -
+    # close whatever this call opened, even if plotting fails halfway.
+    import matplotlib.pyplot as plt
+
+    open_before = set(plt.get_fignums())
+    try:
+        _plot_analysis_results(analysis, config_visualization, frame_params)
+    finally:
+        for num in set(plt.get_fignums()) - open_before:
+            plt.close(num)
+
+
+def _plot_analysis_results(analysis, config_visualization, frame_params):
     analysis.plot_analysis_results(
         # mlgidbase.check_valid_data does e.g. detected_params.get('plot', True) -
         # {} rather than None, so an unconfigured plot type doesn't crash it.

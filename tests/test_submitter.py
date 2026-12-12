@@ -91,7 +91,7 @@ class _FakeFuture:
 
 
 def test_submit_mlgid_pipeline_wait_false_returns_future_without_blocking(test_config, scan_info, monkeypatch):
-    monkeypatch.setattr("mlgidfly.submitter.submit", lambda args, kwargs: _FakeFuture())
+    monkeypatch.setattr("mlgidfly.submitter.submit", lambda args, kwargs, **_: _FakeFuture())
 
     result = submit_mlgid_pipeline(scan_info, "scan_key_1", _with_queued_ewoks(test_config), wait=False)
 
@@ -101,7 +101,7 @@ def test_submit_mlgid_pipeline_wait_false_returns_future_without_blocking(test_c
 
 
 def test_submit_mlgid_pipeline_wait_true_still_blocks_for_result(test_config, scan_info, monkeypatch):
-    monkeypatch.setattr("mlgidfly.submitter.submit", lambda args, kwargs: _FakeFuture(result={"main": "ok"}))
+    monkeypatch.setattr("mlgidfly.submitter.submit", lambda args, kwargs, **_: _FakeFuture(result={"main": "ok"}))
 
     result = submit_mlgid_pipeline(scan_info, "scan_key_1", _with_queued_ewoks(test_config))  # wait=True default
 
