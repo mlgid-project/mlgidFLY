@@ -1,7 +1,6 @@
 from mlgidbase import mlgidBASE
 import mlgidbase.main as _mlgidbase_main
 from mlgidbase.pygid_functions import det2q_gid_pygid as _orig_det2q_gid_pygid
-from mlgidbase.pygid_functions import calc_dq_dang
 from mlgidbase.pygid_functions import save_tracked_peaks
 from mlgidbase.peak_operations import _iou_edges_blocked, build_tracked_peaks_dtype
 import logging
@@ -23,24 +22,49 @@ logger = logging.getLogger("mlgidfly.mlgidBASE_utils")
 # conversion.matrix[0] (the shared pygid CoordMaps) is mutable state that
 # conversions.det2pol_gid and the radial_profile_gid/azim_profile_gid
 # profiles (via Conversion._get_polar_data, which also calls det2pol_gid)
-# write their own dq/dang/q_gid_pol/ang_gid_pol onto - and it can also be a
-# matrix unpickled from mlgidfly's on-disk cache (pygid_utils.py), carrying
-# over whatever the last conversion to run before it was pickled left behind.
-# Detection needs its own fixed-size grid (calc_dq_dang) regardless of any
-# of that - so only reuse the matrix's current grid when its dq/dang
-# already equal detection's own target (cheap to check, and exactly what
-# pygid's own recalc logic would conclude anyway); otherwise request the
-# target explicitly, which makes pygid recompute and overwrite the matrix
-# with detection's grid, like the unpatched det2pol_gid_pygid always does.
+# write their own dq/dang/radial_range/angular_range/q_gid_pol/ang_gid_pol
+# onto - and it can also be a matrix unpickled from mlgidfly's on-disk cache
+# (pygid_utils.py), carrying over whatever the last conversion to run
+# before it was pickled left behind. mlgidbase's own calc_dq_dang derives
+# dq from matrix.radial_range, so it is not safe to use here either - it
+# would inherit the very same drift (e.g. a narrow azim_profile_gid range
+# left on the matrix) instead of detection's own fixed grid.
+#
+# Detection's target is instead derived from matrix.q_xy_range/q_z_range -
+# the original det2q_gid geometry extent (see pygid_utils.get_pygidCoordMaps),
+# which no det2pol_gid-family call ever touches - and reused only when
+# dq/dang AND both ranges already match it exactly; otherwise all four are
+# passed explicitly, which makes pygid recompute and overwrite the matrix
+# with detection's own grid regardless of what last ran before it.
+def _detection_polar_grid_target(conversion):
+    matrix = conversion.matrix[0]
+    q_xy_range = matrix.q_xy_range
+    q_z_range = matrix.q_z_range
+    if q_xy_range is not None and q_z_range is not None:
+        radial_range = (0, float(np.sqrt(q_xy_range[-1] ** 2 + q_z_range[-1] ** 2)))
+    else:
+        radial_range = matrix.radial_range
+    angular_range = (0, 90)
+    q = np.linspace(0, radial_range[-1], 1025)
+    ang = np.linspace(angular_range[0], angular_range[-1], 513)
+    return radial_range, angular_range, q[1] - q[0], ang[1] - ang[0]
+
+
 def _det2pol_gid_pygid(conversion):
     matrix = conversion.matrix[0]
-    dq, dang = calc_dq_dang(conversion)
-    if hasattr(matrix, "ang_gid_pol") and hasattr(matrix, "q_gid_pol") \
-            and matrix.dq == dq and matrix.dang == dang:
+    radial_range, angular_range, dq, dang = _detection_polar_grid_target(conversion)
+    already_cached = (
+        hasattr(matrix, "ang_gid_pol") and hasattr(matrix, "q_gid_pol")
+        and matrix.dq == dq and matrix.dang == dang
+        and tuple(matrix.radial_range) == tuple(radial_range)
+        and tuple(matrix.angular_range) == tuple(angular_range)
+    )
+    if already_cached:
         return conversion.det2pol_gid(plot_result=False, return_result=True,
                                       save_result=False, dq=None, dang=None)
     return conversion.det2pol_gid(plot_result=False, return_result=True,
-                                  save_result=False, dq=dq, dang=dang)
+                                  save_result=False, radial_range=radial_range,
+                                  angular_range=angular_range, dq=dq, dang=dang)
 
 def _det2q_gid_pygid(conversion, dq):
     matrix = conversion.matrix[0]
