@@ -250,8 +250,13 @@ profiles, each in plain and grazing-incidence-corrected variants), called
 via `pygid_utils.run_single_conversion`. Each shares `run`/`entry` plus a
 parameter set matching the underlying `pygid.Conversion` method - see the
 inline comments in `config_mlgid.yaml` for the exact field names per
-conversion type. `is_lisa: true` selects the LISA diffractometer geometry
-instead - see [LISA diffractometer setup](#lisa-diffractometer-setup).
+conversion type. The four 1D profile types (plain or `_gid`) can instead
+give a *list* of such mappings, to run the same profile over several
+ranges per frame, each saved under its own `entry`; the 2D types
+(`det2q_gid`/`det2pol_gid`/`det2q`/`det2pol`) must stay single mappings,
+since their ranges also feed the shared coordinate matrix. `is_lisa: true`
+selects the LISA diffractometer geometry instead - see
+[LISA diffractometer setup](#lisa-diffractometer-setup).
 
 ### `MLGID.mlgidDETECT` / `MLGID.pygidFIT` / `MLGID.mlgidMATCH`
 
@@ -261,6 +266,16 @@ Gaussian peak fitting, and CIF matching - see the inline comments in
 (e.g. `["rings", "segments"]` / `[0.8, 0.5]`); matching against multiple
 peak types in one scan merges their results per frame rather than the
 second call overwriting the first.
+
+When `mlgidDETECT.run` is true, `run_processing` (`mlgid_prod.py`) skips
+`conversions.det2q_gid` and lets the detection pipeline save the q-space
+image itself (`mlgidBASE_untils._save_result`), with peak tracking (below)
+writing into the same file. Both pick the HDF5 group name via
+`mlgidBASE_untils.resolve_detect_h5_group`, in this order:
+`MLGID.pygid.conversions.det2q_gid.entry` (so the name you set there still
+applies even though `det2q_gid` itself never runs) → `MLGID.pygid.entry`
+(an explicit override, for when you want a different group than
+`det2q_gid.entry` without changing that) → `"entry"`.
 
 ### `MLGID.peak_tracking`
 

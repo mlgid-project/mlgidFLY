@@ -36,7 +36,7 @@ MLGID:
         - 0
         - 2.5
         dq: null  # q bin size (Å⁻¹); null = pygid default
-        entry: "entry"  # NeXus group name this conversion is saved under
+        entry: "entry"  # NeXus group name - also the detect-pipeline's group when mlgidDETECT.run is true, see below
       det2pol_gid:  # grazing-incidence detector -> polar image
         run: false  # on/off switch for this conversion
         radial_range:  # radial q range (Å⁻¹)
@@ -117,6 +117,10 @@ MLGID:
         entry: "entry_vert"  # NeXus group name this conversion is saved under
     is_lisa: false  # true for the LISA diffractometer geometry (currently unimplemented)
   mlgidDETECT:
+    # When run is true, this pipeline (not conversions.det2q_gid) saves the
+    # q-space image, under: conversions.det2q_gid.entry -> pygid.entry (set
+    # this directly only if det2q_gid.entry isn't already what you want) ->
+    # "entry". Peak tracking's table uses the same group.
     run: true  # on/off switch for ML peak detection
     save_polar: true  # save the polar image used for detection to the NeXus file
     config_file: "faster_rcnn.yaml"  # base mlgiddetect config file, inside config_dir; null to use config_dict only

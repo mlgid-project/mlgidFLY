@@ -334,7 +334,7 @@ def finalize_peak_tracking(config, scan_params):
         logger.info("No peak tracks survived length=%d", length)
         return
 
-    entry = config['MLGID']['pygid'].get('entry', 'entry')
+    entry = resolve_detect_h5_group(config['MLGID'])
     output_filename = scan_params['output_filename']
 
     frame_num = state['frame_num']
@@ -435,12 +435,30 @@ def load_config(config, model_type=None):
     return config
 
 
+def resolve_detect_h5_group(config_mlgid):
+    """HDF5 group name for the q-space image written by the detection
+    pipeline (run_pipeline/_save_result) and for peak tracking
+    (finalize_peak_tracking) - the same image conversions.det2q_gid would
+    write under its own `entry` if mlgidDETECT were off.
+
+    Fallback order: MLGID.pygid.conversions.det2q_gid.entry (the name this
+    image is already configured under) -> MLGID.pygid.entry (the ESRF ID10
+    Dec 2026 beamtime workaround, kept for configs that already set it) ->
+    "entry". One helper for both call sites so they can't drift apart on
+    which group a detect-pipeline run actually writes to.
+    """
+    det2q_gid_cfg = config_mlgid.get('pygid', {}).get('conversions', {}).get('det2q_gid')
+    if isinstance(det2q_gid_cfg, dict) and det2q_gid_cfg.get('entry'):
+        return det2q_gid_cfg['entry']
+    return config_mlgid.get('pygid', {}).get('entry', 'entry')
+
+
 def _save_result(analysis, config_mlgid, scan_params, frame_params):
     with _SAVE_LOCK:
         analysis.save_result(
             path_to_save=scan_params["output_filename"],
             overwrite_file=frame_params['overwrite_file'],
-            h5_group=config_mlgid['pygid'].get('entry', 'entry'),
+            h5_group=resolve_detect_h5_group(config_mlgid),
             smpl_metadata=frame_params['smpl_metadata'],
             exp_metadata=frame_params['exp_metadata'],
             save_polar=config_mlgid['mlgidDETECT'].get("save_polar", True),

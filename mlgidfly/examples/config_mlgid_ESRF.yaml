@@ -41,7 +41,7 @@ MLGID:
           - 0
           - 3
         dq: 0.002
-        entry: "entry"
+        entry: "entry"  # also the detect-pipeline's HDF5 group below, since MLGID.mlgidDETECT.run is true here
       det2pol_gid:
         run: false
         radial_range:
