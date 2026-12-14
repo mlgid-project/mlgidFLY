@@ -40,6 +40,10 @@ def get_pygidCoordMaps(params, config_pygid, frame_params, config_dir):
     cache_path = os.path.join(str(config_dir), "matrices", key_hash + ".pkl")
     os.makedirs(os.path.dirname(cache_path), exist_ok=True)
 
+    q_xy_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_xy_range")
+    q_z_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_z_range")
+    dq = config_pygid['conversions'].get('det2q_gid', {}).get("dq")
+
     pickle_matrix_later = False
     with _MATRIX_LOCK:
         if os.path.exists(cache_path):
@@ -50,10 +54,6 @@ def get_pygidCoordMaps(params, config_pygid, frame_params, config_dir):
                 logger.info("Reuse the matrix")
         else:
             logger.info("Calculate a new matrix")
-            q_xy_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_xy_range")
-            q_z_range = config_pygid['conversions'].get('det2q_gid', {}).get("q_z_range")
-            dq = config_pygid['conversions'].get('det2q_gid', {}).get("dq")
-
             # Pin radial_range/angular_range from q_xy_range/q_z_range instead
             # of leaving pygid to auto-derive them from detector geometry.
             if q_xy_range is not None and q_z_range is not None:
@@ -76,6 +76,16 @@ def get_pygidCoordMaps(params, config_pygid, frame_params, config_dir):
                 apply_lisa_matrix_kwargs(config_pygid, matrix_kwargs)
             matrix = pygid.CoordMaps(params, **matrix_kwargs)
             pickle_matrix_later = True
+
+    # det2q_gid's own configured dq, stamped fresh on every call (cache hit
+    # or miss) as a plain attribute pygid itself never reads or writes.
+    # matrix.dq is shared with det2pol_gid/the profiles and gets
+    # overwritten by whichever of them last ran - including, now, a pickled
+    # matrix carrying that over into a later frame or scan - so it cannot
+    # be trusted to still hold det2q_gid's value; see
+    # mlgidBASE_untils._det2q_gid_pygid, the only reader of this attribute.
+    matrix._mlgidfly_det2q_dq = dq
+
     frame_params['pickle_matrix_later'] = pickle_matrix_later
     frame_params['cache_path'] = cache_path
     return matrix

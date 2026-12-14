@@ -1,6 +1,5 @@
 from mlgidbase import mlgidBASE
 import mlgidbase.main as _mlgidbase_main
-from mlgidbase.pygid_functions import det2q_gid_pygid as _orig_det2q_gid_pygid
 from mlgidbase.pygid_functions import save_tracked_peaks
 from mlgidbase.peak_operations import _iou_edges_blocked, build_tracked_peaks_dtype
 import logging
@@ -66,12 +65,35 @@ def _det2pol_gid_pygid(conversion):
                                   save_result=False, radial_range=radial_range,
                                   angular_range=angular_range, dq=dq, dang=dang)
 
+# matrix.dq is the SAME shared field det2pol_gid/the profiles write their
+# own step to (pygid's _calc_recip_giwaxs_ and _calc_pol_giwaxs_ both read/
+# write plain self.dq) - so by the time this runs (after det2pol_gid_pygid,
+# in mlgidbase.main._initialize_source), matrix.dq can already be
+# detection's polar step, not det2q_gid's own. mlgidbase passes `dq` as
+# whatever matrix.dq happened to be *before* that polar call ran, which is
+# no more reliable (e.g. a previous frame can leave a profile's dq there).
+# pygid_utils.get_pygidCoordMaps stashes det2q_gid's true configured dq as
+# _mlgidfly_det2q_dq - a plain attribute pygid itself never reads or
+# writes, so (unlike matrix.dq) it survives every conversion in between
+# and every pickle round-trip unchanged. q_xy_range/q_z_range are likewise
+# read straight from the matrix: no det2pol_gid-family call ever touches
+# them (see _detection_polar_grid_target above), so there is nothing to
+# compare them against - only dq needs the explicit check.
 def _det2q_gid_pygid(conversion, dq):
     matrix = conversion.matrix[0]
-    if hasattr(matrix, "q_xy") and hasattr(matrix, "q_z"):
+    q_xy_range = matrix.q_xy_range
+    q_z_range = matrix.q_z_range
+    target_dq = getattr(matrix, "_mlgidfly_det2q_dq", None)
+    if target_dq is None:
+        # No stashed value (matrix not built via get_pygidCoordMaps) - fall
+        # back to whatever mlgidbase passed in.
+        target_dq = dq
+    if hasattr(matrix, "q_xy") and hasattr(matrix, "q_z") and matrix.dq == target_dq:
         return conversion.det2q_gid(plot_result=False, return_result=False,
                                     save_result=False, dq=None)
-    return _orig_det2q_gid_pygid(conversion, dq)
+    return conversion.det2q_gid(plot_result=False, return_result=False,
+                                save_result=False, q_xy_range=q_xy_range,
+                                q_z_range=q_z_range, dq=target_dq)
 
 _mlgidbase_main.det2pol_gid_pygid = _det2pol_gid_pygid
 _mlgidbase_main.det2q_gid_pygid = _det2q_gid_pygid
