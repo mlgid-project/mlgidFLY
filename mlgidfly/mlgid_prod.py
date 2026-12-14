@@ -74,6 +74,26 @@ def set_metadata(config, scan_params, frame_params):
         extend_fields=exp_metadata.get('extend_fields', []),
     )
 
+def _resolve_conversion_variants(conversion_type, entry_cfg):
+    """Normalize one conversions-config entry to a list of per-call configs.
+
+    Only line-profile types (radial/azim/horiz/vert profile, plain or _gid)
+    may give a list instead of a single mapping, to run the same profile over
+    several ranges per frame, each with its own `entry` (h5 group/PNG suffix).
+    det2q_gid/det2pol_gid/det2q/det2pol stay single mappings: their ranges
+    also feed the shared coordinate matrix (get_pygidCoordMaps), which only
+    supports one range per frame.
+    """
+    if isinstance(entry_cfg, list):
+        if 'profile' not in conversion_type:
+            raise ValueError(
+                f"conversions.{conversion_type}: a list of variants is only "
+                f"supported for line-profile types, not {conversion_type!r}"
+            )
+        return entry_cfg
+    return [entry_cfg]
+
+
 def run_processing(config, scan_params, frame_params):
     read_motor_from_file(config, scan_params, frame_params)
     set_metadata(config, scan_params, frame_params)
@@ -98,7 +118,11 @@ def run_processing(config, scan_params, frame_params):
 
 
     for conversion_type in conversion_types:
-        if conversion_funcs.get(conversion_type, {'run': False})['run']:
-            run_single_conversion(conversion, config, scan_params, frame_params, conversion_type)
+        entry_cfg = conversion_funcs.get(conversion_type)
+        if not entry_cfg:
+            continue
+        for variant in _resolve_conversion_variants(conversion_type, entry_cfg):
+            if variant.get('run', False):
+                run_single_conversion(conversion, config, scan_params, frame_params, conversion_type, variant)
 
     _save_matrix(matrix, frame_params['pickle_matrix_later'], frame_params['cache_path'])

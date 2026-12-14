@@ -3,20 +3,20 @@ ENV:
   config_dir: "SCRIPTS/mlgid_prod"  # must match examples/macros_ESRF.py's PROD_CONFIG_SUBPATH folder
   raw_dir: "RAW_DATA"
   processed_dir: "PROCESSED_DATA"
-#  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
-#  beacon_url: "localhost:25000"  # this beamline's Beacon - set per deployment
+  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
+  beacon_url: "beacon:///ewoks/config.yml"  # this beamline's Beacon - set per deployment
 
 EWOKS:
   queue: "mlgid"  # as in the old macros_ESRF_2026.py: submit(..., queue="mlgid")
-  EWOKS_CONFIG_URI: "/path/to/celeryconfig.py"  # Celery config file for the mlgid worker - set per deployment
+  EWOKS_CONFIG_URI: "beacon:///ewoks/config.yml"  # requires BEACON_HOST set, matches the old macro's implicit behavior - null would run locally in BLISS instead of on the worker
   task_identifier: "mlgidfly.executor.main"
   engine: "core"  # ewoks execution engine: "core", "dask", or "ppf"
   engine_options: {}  # extra kwargs forwarded to ewoks.execute_graph, e.g.
     # {pool_type: "thread"} for engine "ppf", {scheduler: "multithreading"} for "dask"
   lima_name: "eiger4m"
   data_reader_function: null
-  retry_timeout_memory: 10
-  retry_timeout_file: 10
+  retry_timeout_memory: 300  # as in macros_ESRF_2026.py's _iter_data
+  retry_timeout_file: 3600  # as in macros_ESRF_2026.py's _iter_data
   retry_period: 1
   save_scan_info: true
 
@@ -60,12 +60,18 @@ MLGID:
         dang: null
         entry: "entry_radial"
       azim_profile_gid:
-        run: false
-        radial_range: null
-        angular_range: null
-        dq: null
-        dang: null
-        entry: "entry_azim"
+      - run: false
+        entry: "entry_azim_inner"
+        radial_range: [0, 1]
+        angular_range: [0, 90]
+        dq: 0.01
+        dang: 1
+      - run: false
+        entry: "entry_azim_outer"
+        radial_range: [1, 3]
+        angular_range: [0, 90]
+        dq: 0.01
+        dang: 1
       horiz_profile_gid:
         run: false
         q_xy_range: null

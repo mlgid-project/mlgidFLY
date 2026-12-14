@@ -111,8 +111,10 @@ def _save_matrix(matrix, save_matrix_later, cache_path):
             logger.info(f"Saved pickled matrix")
 
 
-def run_single_conversion(conversion, config, scan_params, frame_params, type = "det2q_gid"):
-    conversion_config = config['MLGID']['pygid']['conversions'][type]
+def run_single_conversion(conversion, config, scan_params, frame_params, type, conversion_config):
+    # conversion_config is the resolved per-call mapping for `type` - for a
+    # profile type configured as a list of ranges, the caller picks one
+    # variant out of that list; it is not looked up from `config` here.
     h5_group = conversion_config.get('entry', 'entry')
 
     kwargs = dict(
