@@ -277,6 +277,11 @@ applies even though `det2q_gid` itself never runs) → `MLGID.pygid.entry`
 (an explicit override, for when you want a different group than
 `det2q_gid.entry` without changing that) → `"entry"`.
 
+The polar image detection actually runs inference on (saved separately
+when `mlgidDETECT.save_polar` is true) uses its own group name,
+`MLGID.mlgidDETECT.entry_polar` (default `"entry_polar"`) - unrelated to
+`pygid.entry`/`det2q_gid.entry` above.
+
 ### `MLGID.peak_tracking`
 
 Live, incremental peak tracking across a scan's frames - see

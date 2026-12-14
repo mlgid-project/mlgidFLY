@@ -120,9 +120,12 @@ MLGID:
     # When run is true, this pipeline (not conversions.det2q_gid) saves the
     # q-space image, under: conversions.det2q_gid.entry -> pygid.entry (set
     # this directly only if det2q_gid.entry isn't already what you want) ->
-    # "entry". Peak tracking's table uses the same group.
+    # "entry". Peak tracking's table uses the same group. The polar image
+    # used for detection (save_polar below) is separate - its own group is
+    # entry_polar, not affected by pygid.entry/det2q_gid.entry.
     run: true  # on/off switch for ML peak detection
     save_polar: true  # save the polar image used for detection to the NeXus file
+    entry_polar: "entry_polar"  # NeXus group name for that polar image; unset = "entry_polar"
     config_file: "faster_rcnn.yaml"  # base mlgiddetect config file, inside config_dir; null to use config_dict only
     config_dict:  # inline overrides, deep-merged onto config_file
       MODEL:

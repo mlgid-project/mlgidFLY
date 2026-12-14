@@ -1,7 +1,7 @@
 from mlgidbase import mlgidBASE
 import mlgidbase.main as _mlgidbase_main
-from mlgidbase.pygid_functions import det2pol_gid_pygid as _orig_det2pol_gid_pygid
 from mlgidbase.pygid_functions import det2q_gid_pygid as _orig_det2q_gid_pygid
+from mlgidbase.pygid_functions import calc_dq_dang
 from mlgidbase.pygid_functions import save_tracked_peaks
 from mlgidbase.peak_operations import _iou_edges_blocked, build_tracked_peaks_dtype
 import logging
@@ -18,15 +18,29 @@ logger = logging.getLogger("mlgidfly.mlgidBASE_utils")
 
 # mlgidbase.main imports det2pol_gid_pygid/det2q_gid_pygid by name, so patching
 # mlgidbase.main's own attribute (not pygid_functions) is what actually takes
-# effect. If the matrix already has a previous result, call with dq=None/
-# dang=None instead of recomputing one, so pygid's own recalc check finds
-# nothing changed and skips the (expensive) recompute.
+# effect.
+#
+# conversion.matrix[0] (the shared pygid CoordMaps) is mutable state that
+# conversions.det2pol_gid and the radial_profile_gid/azim_profile_gid
+# profiles (via Conversion._get_polar_data, which also calls det2pol_gid)
+# write their own dq/dang/q_gid_pol/ang_gid_pol onto - and it can also be a
+# matrix unpickled from mlgidfly's on-disk cache (pygid_utils.py), carrying
+# over whatever the last conversion to run before it was pickled left behind.
+# Detection needs its own fixed-size grid (calc_dq_dang) regardless of any
+# of that - so only reuse the matrix's current grid when its dq/dang
+# already equal detection's own target (cheap to check, and exactly what
+# pygid's own recalc logic would conclude anyway); otherwise request the
+# target explicitly, which makes pygid recompute and overwrite the matrix
+# with detection's grid, like the unpatched det2pol_gid_pygid always does.
 def _det2pol_gid_pygid(conversion):
     matrix = conversion.matrix[0]
-    if hasattr(matrix, "ang_gid_pol") and hasattr(matrix, "q_gid_pol"):
+    dq, dang = calc_dq_dang(conversion)
+    if hasattr(matrix, "ang_gid_pol") and hasattr(matrix, "q_gid_pol") \
+            and matrix.dq == dq and matrix.dang == dang:
         return conversion.det2pol_gid(plot_result=False, return_result=True,
                                       save_result=False, dq=None, dang=None)
-    return _orig_det2pol_gid_pygid(conversion)
+    return conversion.det2pol_gid(plot_result=False, return_result=True,
+                                  save_result=False, dq=dq, dang=dang)
 
 def _det2q_gid_pygid(conversion, dq):
     matrix = conversion.matrix[0]
@@ -74,7 +88,13 @@ def _run_detection_no_cache(analysis, mlgiddetect_config, scan_params, frame_par
 
 def _run_detection(analysis, mlgiddetect_config, scan_params, frame_params):
     logger.info("Run detection")
-    if frame_params['frame_idx']==0:
+    # 'imp_detect' not in scan_params on a later frame means frame 0 raised
+    # before setting it (its caller in run_pipeline already caught the
+    # exception and logged it) - retry frame 0's own setup here instead of
+    # falling into the `else` branch below, which would KeyError on
+    # scan_params['config_detect']/['imp_detect'] and mask the real error
+    # behind a confusing new one, every frame for the rest of the scan.
+    if frame_params['frame_idx'] == 0 or 'imp_detect' not in scan_params:
         if mlgiddetect_config.get('config_file') is not None:
             with open(mlgiddetect_config.get('config_file') , 'r', encoding='utf-8') as file:
                 config_dict = yaml.safe_load(file)
