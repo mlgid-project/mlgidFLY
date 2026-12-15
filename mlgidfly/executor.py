@@ -10,6 +10,13 @@ from .user_extensions.closed_loop_by_tracking import check_return as _check_retu
 
 logger = logging.getLogger("mlgidfly.executor")
 
+# Distinct from None, which is a meaningful override (force file-based
+# reading) - an ewoks task input that is never provided (today's workflow
+# JSONs, with no "scan_key" input declared at all) is simply absent from
+# the kwargs main() is called with, so the parameter keeps this default
+# and today's scan_params["scan_key"] is used unchanged.
+_SCAN_KEY_NOT_GIVEN = object()
+
 
 def setup_environment():
     warnings.filterwarnings("ignore")
@@ -31,8 +38,15 @@ def _single_image_main(
 def main(
         config,
         scan_params,
+        scan_key=_SCAN_KEY_NOT_GIVEN,
 ):
     logger.info("Job started")
+    if scan_key is not _SCAN_KEY_NOT_GIVEN:
+        # e.g. `ewoks execute <file>.json -p scan_key=null` to reprocess a
+        # finished scan from file instead of (no longer available) memory -
+        # scan_key normally lives only inside scan_params, where a bare
+        # ewoks input parameter can't reach it.
+        scan_params = {**scan_params, "scan_key": scan_key}
     # Unset beacon_url falls back to the worker's own environment instead of crashing.
     beacon_url = config["ENV"].get("beacon_url")
     if beacon_url:

@@ -168,6 +168,47 @@ sample name, used to build the output path and plot/workflow folders).
 `scan_key` is the Bliss scan key when reading live from memory, or `None`
 when reading from a file on disk.
 
+## Reprocessing finished scans
+
+A saved workflow JSON (`PROCESSED_DATA/<sample>/<dataset>/workflows/<scan>_<type>.json`)
+embeds `scan_key` inside its `scan_params` input, so a bare ewoks input
+parameter can't override it - `executor.main` now accepts `scan_key` as its
+own optional input instead, which does reach the nested value:
+
+```bash
+ewoks execute <file>.json -p scan_key=null
+ewoks submit  <file>.json -c queue=mlgid -p scan_key=null --wait 3600
+```
+
+`null` forces reading from the raw file instead of (long-expired) BLISS
+memory; omitting `-p scan_key=...` entirely keeps whatever `scan_key` was
+saved in the JSON. (If the scan *is* still in memory but has since expired,
+`executor.main` now detects that immediately and falls back to the file on
+its own, without waiting out `retry_timeout_memory`.)
+
+For reprocessing more than a handful of scans, `mlgidfly-workflows`
+(installed with mlgidfly; also runnable as `python -m mlgidfly.workflows`)
+replaces a hand-rolled script and manual yaml edits:
+
+```bash
+# rewrite existing workflow JSONs with a corrected config (keeps scan_params,
+# nulls scan_key, drops graph.requirements - a pip freeze that has leaked a
+# git token in the past)
+mlgidfly-workflows update PROCESSED_DATA/ --config config_mlgid.yaml --write
+
+# write fresh workflow JSONs for finished scans straight from the raw file
+mlgidfly-workflows create --raw dataset.h5 --scans 6 7 8-30 --skip 20-22 \
+    --config config_mlgid.yaml --write
+
+# either command: also submit (one job at a time; --force resubmits scans
+# whose _result.h5 is already newer than the workflow JSON)
+mlgidfly-workflows update PROCESSED_DATA/ --config config_mlgid.yaml --write --submit --log reprocess.log
+```
+
+Both subcommands default to a dry run (print what would happen) unless
+`--write` is given; `--submit` without `--write` likewise only prints what
+would be submitted.
+
 ## Architecture
 
 ```

@@ -33,6 +33,9 @@ worker = [
 ]
 test = ["pytest"]
 
+[project.scripts]
+mlgidfly-workflows = "mlgidfly.workflows:main"
+
 [project.urls]
 Homepage = "https://github.com/mlgid-project/mlgidFLY"
 

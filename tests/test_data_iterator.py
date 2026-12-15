@@ -1,4 +1,5 @@
 import pytest
+from blissdata.exceptions import ScanNotFoundError
 from ewoksdata.data.bliss import iter_bliss_scan_data
 
 from mlgidfly.data_iterator import resolve_data_reader_function
@@ -68,6 +69,81 @@ def test_iter_data_memory_uses_memory_reader_function(monkeypatch):
     ))
     assert result == [{"saxs_image": 1}]
     assert calls[-1][0] == "k"
+
+
+def test_iter_data_falls_back_to_file_when_scan_not_found_in_memory(monkeypatch):
+    """Reprocessing a finished scan long after the beamtime: the scan_key
+    is still set (from the saved workflow JSON), but the scan has since
+    expired from BLISS/Redis memory - ScanNotFoundError is raised
+    synchronously, before any retry wait, by the real memory reader's
+    first next() call. Must read from file instead of producing nothing."""
+    import mlgidfly.data_iterator as di
+
+    def fake_memory_reader(scan_key, **kwargs):
+        raise ScanNotFoundError("Scan has been deleted from Redis")
+        yield  # pragma: no cover - makes this a generator function
+
+    file_calls = []
+
+    # resolve_data_reader_function(None)'s default is bound to the real
+    # iter_bliss_scan_data at data_iterator.py's own import time, so
+    # monkeypatching the module-level name wouldn't reach it - patch the
+    # helper that calls it instead.
+    def fake_iter_data_from_file(filename, scan_nb, lima_name, retry_timeout_file, retry_period, data_reader_function):
+        file_calls.append((filename, scan_nb, retry_timeout_file))
+        yield {"eiger4m": "from_file"}
+
+    monkeypatch.setattr(di, "iter_bliss_scan_data_from_memory", fake_memory_reader)
+    monkeypatch.setattr(di, "_iter_data_from_file", fake_iter_data_from_file)
+
+    result = list(di._iter_data("f.h5", 7, "eiger4m", scan_key="esrf:scan:expired",
+                                retry_timeout_memory=3600, retry_timeout_file=300))
+
+    assert result == [{"eiger4m": "from_file"}]
+    assert file_calls == [("f.h5", 7, 300)]
+
+
+def test_iter_data_memory_empty_scan_stays_empty_without_falling_back(monkeypatch):
+    """A scan that *is* found but has no matching data at all (today's
+    behaviour, unrelated to the ScanNotFoundError fallback) must still
+    just produce nothing - not silently switch to reading the file."""
+    import mlgidfly.data_iterator as di
+
+    def fake_memory_reader(scan_key, **kwargs):
+        return
+        yield  # pragma: no cover
+
+    file_calls = []
+
+    def fake_iter_data_from_file(*args, **kwargs):
+        file_calls.append((args, kwargs))
+        yield {"eiger4m": "from_file"}
+
+    monkeypatch.setattr(di, "iter_bliss_scan_data_from_memory", fake_memory_reader)
+    monkeypatch.setattr(di, "_iter_data_from_file", fake_iter_data_from_file)
+
+    result = list(di._iter_data("f.h5", 7, "eiger4m", scan_key="esrf:scan:live"))
+
+    assert result == []
+    assert file_calls == []
+
+
+def test_iter_data_memory_normal_path_unaffected_by_the_fallback_check(monkeypatch):
+    """The peek-the-first-point mechanism used to detect ScanNotFoundError
+    quickly must not drop or reorder any data on the normal (scan still in
+    memory) path."""
+    import mlgidfly.data_iterator as di
+
+    def fake_memory_reader(scan_key, **kwargs):
+        yield {"eiger4m": 1}
+        yield {"eiger4m": 2}
+        yield {"eiger4m": 3}
+
+    monkeypatch.setattr(di, "iter_bliss_scan_data_from_memory", fake_memory_reader)
+
+    result = list(di._iter_data("f.h5", 7, "eiger4m", scan_key="esrf:scan:live"))
+
+    assert result == [{"eiger4m": 1}, {"eiger4m": 2}, {"eiger4m": 3}]
 
 
 def test_iter_bliss_scan_data_from_memory_xeuss_moves_lima_to_counter(monkeypatch):
