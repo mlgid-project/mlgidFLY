@@ -188,26 +188,44 @@ its own, without waiting out `retry_timeout_memory`.)
 
 For reprocessing more than a handful of scans, `mlgidfly-workflows`
 (installed with mlgidfly; also runnable as `python -m mlgidfly.workflows`)
-replaces a hand-rolled script and manual yaml edits:
+replaces a hand-rolled script and manual yaml edits. Scans can be picked by
+raw-file path (as before) or, more conveniently, by sample/dataset/scan
+number straight from `ENV.base_dir/ENV.raw_dir/<sample>/<dataset>/<dataset>.h5` -
+`--dataset` defaults to every dataset of the sample, `--scans` to every
+scan. `--title` (a substring or glob, e.g. `"ascan chi 0.02*"`) picks the
+real data scans out of a mixed series - which scans those are differs per
+experiment, so nothing about titles is hard-coded.
 
 ```bash
-# rewrite existing workflow JSONs with a corrected config (keeps scan_params,
-# nulls scan_key, drops graph.requirements - a pip freeze that has leaked a
-# git token in the past)
-mlgidfly-workflows update PROCESSED_DATA/ --config config_mlgid.yaml --write
+# see what's there before doing anything: title, frame count, whether a
+# workflow JSON/_result.h5 already exist, per scan
+mlgidfly-workflows list --config config_mlgid.yaml --sample sample1
 
-# write fresh workflow JSONs for finished scans straight from the raw file
+# write fresh workflow JSONs for every "ascan chi" data scan of a sample
+# (across all its datasets) - --scans and/or --title is required, so
+# nothing is created by accident
+mlgidfly-workflows create --sample sample1 --title "ascan chi*" --config config_mlgid.yaml --write
+
+# ...or still by raw path + explicit scan numbers, as before
 mlgidfly-workflows create --raw dataset.h5 --scans 6 7 8-30 --skip 20-22 \
     --config config_mlgid.yaml --write
 
+# rewrite existing workflow JSONs (by path, or the same --sample/--dataset/
+# --scans/--title selectors) with a corrected config: keeps scan_params,
+# nulls scan_key, drops graph.requirements (a pip freeze that has leaked a
+# git token in the past)
+mlgidfly-workflows update --sample sample1 sample2 --config config_mlgid.yaml --write
+
 # either command: also submit (one job at a time; --force resubmits scans
 # whose _result.h5 is already newer than the workflow JSON)
-mlgidfly-workflows update PROCESSED_DATA/ --config config_mlgid.yaml --write --submit --log reprocess.log
+mlgidfly-workflows update --sample sample1 sample2 --config config_mlgid.yaml --write --submit --log reprocess.log
 ```
 
-Both subcommands default to a dry run (print what would happen) unless
+`update`/`create` default to a dry run (print what would happen) unless
 `--write` is given; `--submit` without `--write` likewise only prints what
-would be submitted.
+would be submitted. A sample, dataset or scan number that doesn't resolve
+(typo, not yet processed, scan not in the file) is reported as skipped,
+with the reason, rather than silently dropped or aborting the whole run.
 
 ## Architecture
 

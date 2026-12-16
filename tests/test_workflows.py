@@ -36,6 +36,46 @@ def raw_h5(base_dir):
     return path
 
 
+LIMA_NAME = "eiger4m"  # matches config_mlgid_test.yaml's EWOKS.lima_name
+
+
+def _write_raw_h5(path, scans):
+    """scans: {scan_nb: (title, n_frames)} - n_frames=None models a scan
+    with no detector image at all (e.g. an alignment/counting scan)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with h5py.File(path, "w") as f:
+        for nb, (title, n_frames) in scans.items():
+            entry = f.create_group(f"{nb}.1")
+            entry["title"] = title
+            if n_frames is not None:
+                entry.create_group("measurement")[LIMA_NAME] = list(range(n_frames))
+
+
+@pytest.fixture
+def beamtime(base_dir):
+    """A small multi-sample, multi-dataset raw layout:
+
+    RAW_DATA/sampleA/sampleA_0001/sampleA_0001.h5  - scan 1 "ascan chi 0.02 ..." (5 frames)
+                                                      scan 2 "loopscan 10 1" (10 frames)
+    RAW_DATA/sampleA/sampleA_0002/sampleA_0002.h5  - scan 1 "ascan chi 0.05 ..." (5 frames)
+    RAW_DATA/sampleB/sampleB_0001/sampleB_0001.h5  - scan 1 "mesh x 0 1 5 y 0 1 5 0.1" (25 frames)
+                                                      scan 2 "ct 1" (no detector image)
+    """
+    raw_dir = base_dir / "RAW_DATA"
+    _write_raw_h5(raw_dir / "sampleA" / "sampleA_0001" / "sampleA_0001.h5", {
+        1: ("ascan chi 0.02 0 1 10 1", 5),
+        2: ("loopscan 10 1", 10),
+    })
+    _write_raw_h5(raw_dir / "sampleA" / "sampleA_0002" / "sampleA_0002.h5", {
+        1: ("ascan chi 0.05 0 1 10 1", 5),
+    })
+    _write_raw_h5(raw_dir / "sampleB" / "sampleB_0001" / "sampleB_0001.h5", {
+        1: ("mesh x 0 1 5 y 0 1 5 0.1", 25),
+        2: ("ct 1", None),
+    })
+    return raw_dir
+
+
 def _workflow_json(config_dict=None, scan_params=None, requirements=True):
     """A minimal but real-shaped workflow JSON, as convert_destination
     would have written it."""
@@ -326,3 +366,297 @@ def test_submit_failure_is_reported_not_raised(tmp_path, config_path, monkeypatc
 
     assert results[0]["status"] == "failed"
     assert "broker unreachable" in results[0]["detail"]
+
+
+# --------------------------------------------------------------------------
+# _title_matches
+
+def test_title_matches_substring():
+    assert wf._title_matches("ascan chi 0.02 0 1 10 1", "ascan chi") is True
+    assert wf._title_matches("loopscan 10 1", "ascan chi") is False
+
+
+def test_title_matches_glob():
+    assert wf._title_matches("ascan chi 0.02 0 1 10 1", "ascan chi 0.02*") is True
+    assert wf._title_matches("ascan chi 0.05 0 1 10 1", "ascan chi 0.02*") is False
+
+
+def test_title_matches_none_pattern_matches_everything():
+    assert wf._title_matches("anything at all", None) is True
+
+
+# --------------------------------------------------------------------------
+# iter_raw_scans / _frame_count
+
+def test_iter_raw_scans_reads_titles_sorted_by_scan_number(beamtime):
+    scans = wf.iter_raw_scans(beamtime / "sampleA" / "sampleA_0001" / "sampleA_0001.h5")
+
+    assert scans == [(1, "ascan chi 0.02 0 1 10 1"), (2, "loopscan 10 1")]
+
+
+def test_frame_count_reads_the_measurement_group(beamtime):
+    raw_path = beamtime / "sampleA" / "sampleA_0001" / "sampleA_0001.h5"
+
+    assert wf._frame_count(raw_path, 1, "eiger4m") == 5
+    assert wf._frame_count(raw_path, 2, "eiger4m") == 10
+
+
+def test_frame_count_is_none_without_the_detector(beamtime):
+    raw_path = beamtime / "sampleB" / "sampleB_0001" / "sampleB_0001.h5"
+
+    assert wf._frame_count(raw_path, 2, "eiger4m") is None
+
+
+def test_frame_count_is_none_for_an_unknown_scan(beamtime):
+    raw_path = beamtime / "sampleA" / "sampleA_0001" / "sampleA_0001.h5"
+
+    assert wf._frame_count(raw_path, 999, "eiger4m") is None
+
+
+# --------------------------------------------------------------------------
+# _select_scans
+
+def test_select_scans_defaults_to_every_scan_in_the_file():
+    selected, errors = wf._select_scans({1: "a", 2: "b"}, None, None)
+
+    assert selected == [1, 2]
+    assert errors == []
+
+
+def test_select_scans_reports_an_explicitly_requested_missing_number():
+    selected, errors = wf._select_scans({1: "a", 2: "b"}, ["1", "99"], None)
+
+    assert selected == [1]
+    assert errors == ["scan 99 not found"]
+
+
+def test_select_scans_title_filters_without_erroring_on_no_match():
+    selected, errors = wf._select_scans({1: "ascan chi 0.02", 2: "loopscan 10 1"}, None, "ascan*")
+
+    assert selected == [1]
+    assert errors == []
+
+
+def test_select_scans_skip_tokens_removes_scans():
+    selected, errors = wf._select_scans({1: "a", 2: "b", 3: "c"}, None, None, skip_tokens=["2"])
+
+    assert selected == [1, 3]
+
+
+# --------------------------------------------------------------------------
+# discover_raw_datasets
+
+def test_discover_raw_datasets_defaults_to_every_sample_and_dataset(beamtime, config_path):
+    config = wf.make_full_paths(wf.load_config(str(config_path)))
+
+    found = [(s, d, err) for s, d, _, err in wf.discover_raw_datasets(config)]
+
+    assert found == [
+        ("sampleA", "sampleA_0001", None),
+        ("sampleA", "sampleA_0002", None),
+        ("sampleB", "sampleB_0001", None),
+    ]
+
+
+def test_discover_raw_datasets_specific_sample_and_dataset(beamtime, config_path):
+    config = wf.make_full_paths(wf.load_config(str(config_path)))
+
+    found = list(wf.discover_raw_datasets(config, samples=["sampleA"], datasets=["sampleA_0002"]))
+
+    assert len(found) == 1
+    sample, dataset, raw_path, error = found[0]
+    assert (sample, dataset, error) == ("sampleA", "sampleA_0002", None)
+    assert raw_path.name == "sampleA_0002.h5"
+
+
+def test_discover_raw_datasets_reports_a_missing_sample_without_crashing(beamtime, config_path):
+    config = wf.make_full_paths(wf.load_config(str(config_path)))
+
+    found = list(wf.discover_raw_datasets(config, samples=["doesnotexist"]))
+
+    assert len(found) == 1
+    sample, dataset, raw_path, error = found[0]
+    assert dataset is None and raw_path is None
+    assert "doesnotexist" in error
+
+
+def test_discover_raw_datasets_reports_a_missing_dataset_without_crashing(beamtime, config_path):
+    config = wf.make_full_paths(wf.load_config(str(config_path)))
+
+    found = list(wf.discover_raw_datasets(config, samples=["sampleA"], datasets=["nope"]))
+
+    assert len(found) == 1
+    sample, dataset, raw_path, error = found[0]
+    assert sample == "sampleA" and raw_path is None
+    assert "nope" in error
+
+
+# --------------------------------------------------------------------------
+# list_scans
+
+def test_list_scans_all_samples(beamtime, config_path):
+    rows, errors = wf.list_scans(str(config_path))
+
+    assert errors == []
+    keys = [(r["sample"], r["dataset"], r["scan_nb"]) for r in rows]
+    assert keys == [
+        ("sampleA", "sampleA_0001", 1), ("sampleA", "sampleA_0001", 2),
+        ("sampleA", "sampleA_0002", 1),
+        ("sampleB", "sampleB_0001", 1), ("sampleB", "sampleB_0001", 2),
+    ]
+    row = rows[0]
+    assert row["title"] == "ascan chi 0.02 0 1 10 1"
+    assert row["frames"] == 5
+    assert row["has_workflow"] is False
+    assert row["has_result"] is False
+
+
+def test_list_scans_reports_dash_for_missing_detector_data(beamtime, config_path):
+    rows, errors = wf.list_scans(str(config_path), samples=["sampleB"], scan_tokens=["2"])
+
+    assert rows[0]["frames"] is None
+
+
+def test_list_scans_title_filter_selects_across_datasets(beamtime, config_path):
+    rows, errors = wf.list_scans(str(config_path), title_pattern="ascan chi*")
+
+    keys = [(r["sample"], r["dataset"], r["scan_nb"]) for r in rows]
+    assert keys == [("sampleA", "sampleA_0001", 1), ("sampleA", "sampleA_0002", 1)]
+
+
+def test_list_scans_shows_an_existing_workflow(beamtime, config_path):
+    wf.create_workflows_by_name(str(config_path), ["sampleA"], datasets=["sampleA_0001"],
+                                scan_tokens=["1"], write=True)
+
+    rows, errors = wf.list_scans(str(config_path), samples=["sampleA"], datasets=["sampleA_0001"],
+                                 scan_tokens=["1"])
+
+    assert rows[0]["has_workflow"] is True
+    assert rows[0]["has_result"] is False
+
+
+def test_list_scans_reports_a_missing_sample_without_crashing(beamtime, config_path):
+    rows, errors = wf.list_scans(str(config_path), samples=["doesnotexist"])
+
+    assert rows == []
+    assert len(errors) == 1
+
+
+# --------------------------------------------------------------------------
+# create_workflows_by_name
+
+def test_create_workflows_by_name_requires_scans_or_title(beamtime, config_path):
+    with pytest.raises(ValueError):
+        wf.create_workflows_by_name(str(config_path), ["sampleA"])
+
+
+def test_create_workflows_by_name_title_selects_across_samples(beamtime, config_path):
+    results = wf.create_workflows_by_name(str(config_path), ["sampleA", "sampleB"], title_pattern="ascan chi*")
+
+    assert [r["status"] for r in results] == ["would create", "would create"]
+
+
+def test_create_workflows_by_name_dataset_defaults_to_every_dataset_of_the_sample(beamtime, config_path):
+    results = wf.create_workflows_by_name(str(config_path), ["sampleA"], scan_tokens=["1"])
+
+    # scan 1 exists in both sampleA_0001 and sampleA_0002
+    assert len(results) == 2
+    assert all(r["status"] == "would create" for r in results)
+
+
+def test_create_workflows_by_name_skip(beamtime, config_path):
+    results = wf.create_workflows_by_name(str(config_path), ["sampleA"], datasets=["sampleA_0001"],
+                                          title_pattern="*", skip_tokens=["1"])
+
+    assert [r["scan_nb"] for r in results] == [2]
+
+
+def test_create_workflows_by_name_reports_unknown_scan_without_crashing_the_run(beamtime, config_path):
+    results = wf.create_workflows_by_name(str(config_path), ["sampleA"], datasets=["sampleA_0001"],
+                                          scan_tokens=["1", "999"])
+
+    statuses = {r["scan_nb"]: r["status"] for r in results}
+    assert statuses[1] == "would create"
+    assert any(r["status"] == "skipped" and "999" in r["detail"] for r in results)
+
+
+def test_create_workflows_by_name_reports_missing_sample_alongside_other_results(beamtime, config_path):
+    results = wf.create_workflows_by_name(str(config_path), ["sampleA", "doesnotexist"], scan_tokens=["1"])
+
+    assert any(r["status"] == "would create" for r in results)
+    assert any(r["status"] == "skipped" and "doesnotexist" in r["detail"] for r in results)
+
+
+# --------------------------------------------------------------------------
+# find_workflow_jsons_by_name (update --sample)
+
+def test_find_workflow_jsons_by_name_resolves_existing(beamtime, config_path):
+    wf.create_workflows_by_name(str(config_path), ["sampleA"], scan_tokens=["1"], write=True)
+
+    paths, errors = wf.find_workflow_jsons_by_name(str(config_path), ["sampleA"])
+
+    assert errors == []
+    assert len(paths) == 2  # scan 1 in both sampleA_0001 and sampleA_0002
+
+
+def test_find_workflow_jsons_by_name_title_filters_using_the_raw_file(beamtime, config_path):
+    wf.create_workflows_by_name(str(config_path), ["sampleA"], scan_tokens=["1"], write=True)
+
+    matching, errors = wf.find_workflow_jsons_by_name(str(config_path), ["sampleA"],
+                                                       datasets=["sampleA_0001"],
+                                                       title_pattern="ascan chi 0.02*")
+    assert len(matching) == 1
+    assert errors == []
+
+    not_matching, errors2 = wf.find_workflow_jsons_by_name(str(config_path), ["sampleA"],
+                                                            datasets=["sampleA_0001"], title_pattern="mesh*")
+    assert not_matching == []
+
+
+def test_find_workflow_jsons_by_name_reports_missing_scan_without_crashing(beamtime, config_path):
+    wf.create_workflows_by_name(str(config_path), ["sampleA"], scan_tokens=["1"], write=True)
+
+    paths, errors = wf.find_workflow_jsons_by_name(str(config_path), ["sampleA"], datasets=["sampleA_0001"],
+                                                    scan_tokens=["1", "999"])
+
+    assert len(paths) == 1
+    assert any("999" in e for e in errors)
+
+
+def test_find_workflow_jsons_by_name_reports_dataset_with_no_workflows_yet(beamtime, config_path):
+    paths, errors = wf.find_workflow_jsons_by_name(str(config_path), ["sampleA"], datasets=["sampleA_0001"])
+
+    assert paths == []
+    assert any("no workflow JSONs found" in e for e in errors)
+
+
+# --------------------------------------------------------------------------
+# CLI validation and a basic end-to-end check
+
+def test_cli_update_rejects_both_paths_and_sample(config_path):
+    with pytest.raises(SystemExit):
+        wf.run_cli(["update", "some.json", "--sample", "sampleA", "--config", str(config_path)])
+
+
+def test_cli_update_rejects_neither_paths_nor_sample(config_path):
+    with pytest.raises(SystemExit):
+        wf.run_cli(["update", "--config", str(config_path)])
+
+
+def test_cli_create_requires_scans_with_raw(config_path, raw_h5):
+    with pytest.raises(SystemExit):
+        wf.run_cli(["create", "--raw", str(raw_h5), "--config", str(config_path)])
+
+
+def test_cli_create_requires_scans_or_title_with_sample(beamtime, config_path):
+    with pytest.raises(SystemExit):
+        wf.run_cli(["create", "--sample", "sampleA", "--config", str(config_path)])
+
+
+def test_cli_list_prints_rows_and_titles(beamtime, config_path, capsys):
+    code = wf.run_cli(["list", "--config", str(config_path)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "sampleA" in out
+    assert "ascan chi 0.02 0 1 10 1" in out
