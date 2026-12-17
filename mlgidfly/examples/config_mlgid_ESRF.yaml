@@ -1,31 +1,30 @@
 ENV:
-  base_dir: "/data/visitor/<proposal>/id10-surf/<date>"  # set to this beamtime's proposal folder
-  config_dir: "SCRIPTS/mlgid_prod"  # must match examples/macros_ESRF.py's PROD_CONFIG_SUBPATH folder
+  base_dir: "/data/visitor/<proposal>/id10-surf/<date>" # TO BE REPLACED BY THE USER
+  config_dir: "SCRIPTS/mlgid_config"
   raw_dir: "RAW_DATA"
   processed_dir: "PROCESSED_DATA"
-  redis_url: "redis://localhost:6380"  # this beamline's BLISS data Redis - set per deployment
-  beacon_url: "beacon:///ewoks/config.yml"  # this beamline's Beacon - set per deployment
+  redis_url: "redis://lid10coh:6380"
+  beacon_url: "lid10coh:25000"
 
 EWOKS:
-  queue: "mlgid"  # as in the old macros_ESRF_2026.py: submit(..., queue="mlgid")
-  EWOKS_CONFIG_URI: "beacon:///ewoks/config.yml"  # requires BEACON_HOST set, matches the old macro's implicit behavior - null would run locally in BLISS instead of on the worker
+  queue: "mlgid"
+  EWOKS_CONFIG_URI: "beacon:///ewoks/config.yml"
   task_identifier: "mlgidfly.executor.main"
-  engine: "core"  # ewoks execution engine: "core", "dask", or "ppf"
-  engine_options: {}  # extra kwargs forwarded to ewoks.execute_graph, e.g.
-    # {pool_type: "thread"} for engine "ppf", {scheduler: "multithreading"} for "dask"
+  engine: "core"
+  engine_options: {}
   lima_name: "eiger4m"
   data_reader_function: null
-  retry_timeout_memory: 300  # as in macros_ESRF_2026.py's _iter_data
-  retry_timeout_file: 3600  # as in macros_ESRF_2026.py's _iter_data
+  retry_timeout_memory: 10
+  retry_timeout_file: 10
   retry_period: 1
   save_scan_info: true
 
 MLGID:
   pygid:
-    mask_path: "mask.edf"  # as in macros_ESRF_2026.py's example_parameters
-    poni_path: "laB6_2026_03_12.poni"  # as in macros_ESRF_2026.py's example_parameters
-    flipud: true
-    fliplr: true
+    mask_path: "mask.edf" # TO BE REPLACED BY THE USER
+    poni_path: "laB6_2026_03_12.poni"  # TO BE REPLACED BY THE USER
+    flipud: false
+    fliplr: false
     transp: false
     hor_positive: true
     vert_positive: true
@@ -34,23 +33,16 @@ MLGID:
     conversions:
       det2q_gid:
         run: true
-        q_xy_range:
-          - 0
-          - 3
-        q_z_range:
-          - 0
-          - 3
+        q_xy_range: [0,3.5]
+        q_z_range: [0,3.5]
         dq: 0.002
-        entry: "entry"  # also the detect-pipeline's HDF5 group below, since MLGID.mlgidDETECT.run is true here
+        entry: "entry"
       det2pol_gid:
         run: false
-        radial_range:
-          - 0
-          - 3
-        angular_range:
-          - 0
-          - 90
-        dq: null
+        radial_range: [0,3]
+        angular_range: [0, 90]
+        dq: 0.002
+        dang: 0.1
         entry: "entry_polar"
       radial_profile_gid:
         run: false
@@ -130,6 +122,7 @@ MLGID:
   mlgidDETECT:
     run: true
     save_polar: true
+    entry_polar: "transformed_image_polar"
 #    config_file: "dino.yaml"
     config_dict:
       PREPROCESSING:

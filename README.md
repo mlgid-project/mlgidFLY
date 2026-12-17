@@ -2,152 +2,97 @@
 
 ![mlgidFLY logo](docs/images/mlgidfly_logo.jpg)
 
-`mlgidFLY` is an EWOKS task that converts raw GIWAXS/GID detector images
-on-the-fly, frame by frame, as a scan runs. For each frame it:
+`mlgidFLY` is an EWOKS task that processes GIWAXS/GID detector images frame by
+frame while a scan runs. For each frame it:
 
-1. reads the raw detector image (live, from a Bliss/blissdata memory
-   buffer, or from a file on disk),
+1. reads the raw image, live from Bliss/blissdata memory or from a file,
 2. converts it to reciprocal space / polar coordinates with `pygid`,
-3. optionally runs ML peak detection (`mlgiddetect`), peak
-   fitting (`pygidfit`), and CIF matching against reference structures
-   (`mlgidmatch`),
-4. incrementally tracks fitted peaks across frames into "tracks", and
-   raises a live alert when a structure is confidently identified (or
-   later disappears),
-5. saves the results (and plots) into a NeXus file, with experiment/
-   beamtime/contributor metadata.
+3. optionally runs ML peak detection (`mlgiddetect`), peak fitting (`pygidfit`)
+   and CIF matching (`mlgidmatch`),
+4. tracks fitted peaks across frames and alerts when a structure appears or
+   disappears,
+5. saves results (and optional plots) to a NeXus file with experiment metadata.
 
-Everything about *what* runs and *how* is driven by one YAML file,
-`config_mlgid.yaml`.
+Everything is configured in one YAML file, `config_mlgid.yaml`.
+
+Beamline-specific setup: [ESRF ID10](mlgidfly/examples/README_ID10.md).
 
 ## Installation
-First, clone the repository:
+
 ```bash
 git clone https://github.com/mlgid-project/mlgidFLY.git
-```
-
-Then navigate to the project directory and install it:
-```bash
 cd mlgidFLY
-pip install -e .
+pip install -e .              # submitting jobs (e.g. a BLISS machine)
+pip install -e ".[worker]"    # the machine that runs the processing
 ```
 
-That's a **lightweight install**: just enough for `mlgidfly.config` and
-`mlgidfly.submitter` to build/validate a `config_mlgid.yaml` and submit a
-scan as an EWOKS job. It's what a BLISS machine needs to trigger
-processing, and it pulls in only the [EWOKS](https://ewoksfordevs.readthedocs.io/en/stable/)
-client stack (`ewoks`, `ewoksjob`, `ewoksutils`) and `pyyaml` - none of
-`pygid`/`mlgidbase`/`mlgiddetect`/`pygidfit`/`mlgidmatch`, and none of
-their own PyTorch/CUDA dependencies.
-
-The machine that actually *runs* the pipeline (the EWOKS worker executing
-`mlgidfly.executor.main`) needs the full stack instead - install the
-`worker` extra there:
-```bash
-pip install -e ".[worker]"
-```
-This pulls in the rest of the `mlgid-project` ecosystem
-([`pygid`](https://github.com/mlgid-project/pygid),
-[`mlgidbase`](https://github.com/mlgid-project/mlgidBASE) - which in turn
-pulls [`mlgiddetect`](https://github.com/mlgid-project/mlgidDETECT),
-[`pygidfit`](https://github.com/mlgid-project/pygidFIT) and
-[`mlgidmatch`](https://github.com/mlgid-project/mlgidMATCH)), `silx`, and
-`ewoksdata`.
+The base install only needs the [EWOKS](https://ewoksfordevs.readthedocs.io/en/stable/)
+client stack (`ewoks`, `ewoksjob`, `ewoksutils`) and `pyyaml`. The `worker` extra adds
+[`pygid`](https://github.com/mlgid-project/pygid),
+[`mlgidbase`](https://github.com/mlgid-project/mlgidBASE) (with
+[`mlgiddetect`](https://github.com/mlgid-project/mlgidDETECT),
+[`pygidfit`](https://github.com/mlgid-project/pygidFIT),
+[`mlgidmatch`](https://github.com/mlgid-project/mlgidMATCH) and PyTorch), `silx` and
+`ewoksdata`. Reinstall after pulling a version that adds console scripts
+(e.g. `mlgidfly-workflows`).
 
 ## Setting up EWOKS
 
-`mlgidFLY` is itself just one EWOKS task
-(`EWOKS.task_identifier: "mlgidfly.executor.main"`), submitted as a
-single-node workflow by `submitter.submit_mlgid_pipeline`. Two ways to run
-it, controlled by `EWOKS.EWOKS_CONFIG_URI` in `config_mlgid.yaml`:
+`mlgidFLY` is one EWOKS task (`mlgidfly.executor.main`), submitted as a single-node
+workflow by `submitter.submit_mlgid_pipeline`. `EWOKS.EWOKS_CONFIG_URI` selects how it runs:
 
-- **Local / synchronous** (`EWOKS_CONFIG_URI` unset): runs in the calling
-  process via `ewoks.execute_graph` - good for development, no broker/
-  worker needed.
-- **Queued** (`EWOKS_CONFIG_URI` set to a Celery config file, e.g.
-  `celeryconfig_redis.py`): submits via `ewoksjob.client.submit` to a
-  Celery worker consuming `EWOKS.queue`, which actually runs the task.
+- **unset**: locally and synchronously via `ewoks.execute_graph` (development).
+- **set** (a Celery config file or a `beacon:///...` URI): queued with
+  `ewoksjob.client.submit` to a Celery worker consuming `EWOKS.queue`.
 
-By default `submit_mlgid_pipeline` blocks until the whole scan has been
-processed, in both modes - fine for a script, but wrong for anything that
-must not stall while the scan is still running (a BLISS scan hook, a
-listener triggering processing at scan start). Pass `wait=False` to
-return right after submission instead, without waiting for the result;
-the worker then processes frames live as they arrive from the still-
-running scan, independently of the caller. `wait=False` only changes
-queued-mode behavior - local execution has no worker to hand off to, so
-it always runs synchronously regardless. `submit_mlgid_pipeline` returns
-the task's result by default (`wait=True`); with `wait=False` in queued
-mode, it returns the `ewoksjob` future instead, without waiting - call
-`.result()` on it yourself later if you need the outcome.
+`submit_mlgid_pipeline` waits for the result by default. Pass `wait=False` from a scan
+hook or listener: it returns the `ewoksjob` future right away and the worker processes
+frames live while the scan runs. Local execution is always synchronous.
 
-For installing/configuring the broker and worker (Redis/Celery), and the
-general EWOKS task/workflow model this package builds on, see the
-[EWOKS developer documentation](https://ewoksfordevs.readthedocs.io/en/stable/#/70).
-`EWOKS.engine` (`"core"`, `"dask"`, or `"ppf"`) selects which `ewoks`
-execution engine runs the graph; `EWOKS.engine_options` forwards extra
-engine-specific kwargs (e.g. `{pool_type: "thread"}` for `"ppf"` or
-`{scheduler: "multithreading"}` for `"dask"` - both engines default to a
-multiprocessing-based pool, which can't spawn child processes from inside
-a Celery prefork worker).
+`EWOKS.engine` (`"core"`, `"dask"`, `"ppf"`) selects the ewoks engine;
+`EWOKS.engine_options` passes engine kwargs (e.g. `{pool_type: "thread"}` for `"ppf"`,
+`{scheduler: "multithreading"}` for `"dask"`; their multiprocessing defaults cannot
+spawn processes inside a Celery prefork worker). For broker/worker setup see the
+[EWOKS documentation](https://ewoksfordevs.readthedocs.io/en/stable/#/70).
 
-### Minimal setup for local development (any beamline-style config)
-
-Enough to run queued-mode against configs like `config_mlgid_ESRF.yaml` or
-the LISA setup, without any site infrastructure - three terminals:
+### Worker settings
 
 ```bash
-redis-server                                                    # broker + result backend
-ewoksjob --config=<path-to>.celeryconfig_redis worker            # runs mlgidfly.executor.main
-export FLOWER_UNAUTHENTICATED_API="true"
-ewoksjob --config=<path-to>.celeryconfig_redis monitor           # Flower, http://127.0.0.1:5555
+ewoksjob --config=<celeryconfig> worker --pool=threads -Q <queue> --concurrency=1 --prefetch-multiplier=1
 ```
 
-with `EWOKS.EWOKS_CONFIG_URI` in `config_mlgid.yaml` pointing at the same
-`celeryconfig_redis.py` (`broker_url`/`result_backend` on that Redis).
-This is what development and testing of mlgidFLY itself uses - it isn't a
-production deployment, just the minimum needed to exercise the queued
-path (`ewoksjob.client.submit`, `wait=False`, a real worker) instead of
-local `execute_graph`. How a given beamline's own acquisition system
-actually triggers `submit_mlgid_pipeline` for a scan is site-specific and
-not something this README documents.
+- `--pool=threads`: one long-lived process, so packages and the detection model load
+  once, on the first job.
+- `--concurrency=1`: one job at a time. The default is one per CPU core, and each job
+  holds full frames and coordinate matrices in memory.
+- `--prefetch-multiplier=1`: waiting jobs stay in the queue instead of being taken in
+  advance.
 
-### Lab source example: a BLISS instrument with its own Celery worker
+Restart the worker after updating the code: a running process keeps what it imported.
 
-One real deployment pattern, run in production at a lab-source
-instrument (Xeuss 2.0, Uni Tübingen) under BLISS, generalizes like this:
+### Local development
 
-- A **listener** process (not part of mlgidFLY) watches BLISS's scan
-  store for new scans flagged with a chosen `scan_info` key (e.g.
-  `{"trigger_workflow": True}`), skips anything not relevant (not saved,
-  missing the expected detector), and otherwise builds the same
-  `scan_params` `submitter.set_scan_params` would and submits the ewoks
-  job itself via `ewoksjob.client.submit` - **without** calling
-  `submit_mlgid_pipeline`/waiting for it, so the scan isn't blocked.
-- A small set of **BLISS macros** wrap the normal scan commands
-  (`loopscan`, `ascan`, `sct`) to set that `scan_info` flag, so measuring
-  with or without on-the-fly processing is just a different command name -
-  nothing is installed into the BLISS session/environment itself.
-- The actual processing stack (`pip install -e ".[worker]"` and its
-  dependencies, including PyTorch) lives in a **separate environment**
-  from BLISS's own (e.g. a dedicated conda env), with its own Celery
-  broker/result-backend Redis - a different instance from BLISS's own
-  data-store Redis, since the two serve unrelated purposes.
-- **Process supervision** (Celery worker, Flower, the listener, and the
-  broker if self-hosted) is handled by a process manager (e.g.
-  supervisor) with its own log rotation and a oneshot system-service
-  entry point for autostart at boot - restarting the worker is how code
-  or config changes take effect, since `-e` keeps the worker's imports
-  live but doesn't reload an already-running process.
-- A detector that isn't a Lima-managed image needs `EWOKS.lima_name` set
-  to its counter name and `EWOKS.memory_reader_function` pointed at a
-  reader that asks for it as a counter (see [Writing a custom reader
-  function](#writing-a-custom-reader-function)) - this is what
-  `user_extensions.iter_bliss_scan_data_from_memory_Xeuss` exists for.
+```bash
+redis-server
+ewoksjob --config=<path-to>.celeryconfig_redis worker
+FLOWER_UNAUTHENTICATED_API=true ewoksjob --config=<path-to>.celeryconfig_redis monitor   # http://127.0.0.1:5555
+```
 
-This is a real, working pattern, not a guess - but the specific services,
-paths, and process manager are a site choice, not something mlgidFLY
-prescribes.
+with `EWOKS.EWOKS_CONFIG_URI` pointing at the same `celeryconfig_redis.py`.
+
+### Example: lab source with BLISS (Xeuss 2.0, Uni Tübingen)
+
+- A listener process (not part of mlgidFLY) watches BLISS for new scans flagged in
+  `scan_info` (e.g. `{"trigger_workflow": True}`), builds `scan_params` like
+  `submitter.set_scan_params` and submits with `ewoksjob.client.submit` without waiting.
+- BLISS macros wrap `loopscan`/`ascan`/`sct` to set that flag; nothing is installed
+  into the BLISS environment.
+- The processing stack (`pip install -e ".[worker]"`) lives in its own conda env with
+  its own Celery Redis, separate from the BLISS data Redis.
+- supervisor runs the worker, Flower and the listener.
+- A detector that is a counter rather than a Lima image needs `EWOKS.lima_name` set to
+  the counter and `EWOKS.memory_reader_function` pointing to a reader such as
+  `user_extensions.iter_bliss_scan_data_from_memory_Xeuss`.
 
 ## Quick start
 
@@ -163,69 +108,48 @@ config = load_config("docs/config_mlgid.yaml")
 submit_mlgid_pipeline(scan_info, scan_key, config)
 ```
 
-`scan_info` is a dict with at least `filename`, `scan_nb`, and `name` (the
-sample name, used to build the output path and plot/workflow folders).
-`scan_key` is the Bliss scan key when reading live from memory, or `None`
-when reading from a file on disk.
+`scan_info` needs `filename`, `scan_nb` and `name` (used for the output path and
+folders). `scan_key` is the Bliss scan key for live reading, or `None` to read from file.
 
 ## Reprocessing finished scans
 
-A saved workflow JSON (`PROCESSED_DATA/<sample>/<dataset>/workflows/<scan>_<type>.json`)
-embeds `scan_key` inside its `scan_params` input, so a bare ewoks input
-parameter can't override it - `executor.main` now accepts `scan_key` as its
-own optional input instead, which does reach the nested value:
+Each processed scan has a workflow JSON at
+`PROCESSED_DATA/<sample>/<dataset>/workflows/<scan>_<type>.json`. To rerun one:
 
 ```bash
 ewoks execute <file>.json -p scan_key=null
-ewoks submit  <file>.json -c queue=mlgid -p scan_key=null --wait 3600
+ewoks submit  <file>.json -c queue=<queue> -p scan_key=null --wait 3600
 ```
 
-`null` forces reading from the raw file instead of (long-expired) BLISS
-memory; omitting `-p scan_key=...` entirely keeps whatever `scan_key` was
-saved in the JSON. (If the scan *is* still in memory but has since expired,
-`executor.main` now detects that immediately and falls back to the file on
-its own, without waiting out `retry_timeout_memory`.)
+`-p scan_key=null` reads frames from the raw file; without it the saved `scan_key` is
+used, and if that scan is no longer in Bliss memory the task falls back to the file.
 
-For reprocessing more than a handful of scans, `mlgidfly-workflows`
-(installed with mlgidfly; also runnable as `python -m mlgidfly.workflows`)
-replaces a hand-rolled script and manual yaml edits. Scans can be picked by
-raw-file path (as before) or, more conveniently, by sample/dataset/scan
-number straight from `ENV.base_dir/ENV.raw_dir/<sample>/<dataset>/<dataset>.h5` -
-`--dataset` defaults to every dataset of the sample, `--scans` to every
-scan. `--title` (a substring or glob, e.g. `"ascan chi 0.02*"`) picks the
-real data scans out of a mixed series - which scans those are differs per
-experiment, so nothing about titles is hard-coded.
+For many scans use `mlgidfly-workflows` (or `python -m mlgidfly.workflows`). It finds
+raw files as `ENV.base_dir/ENV.raw_dir/<sample>/<dataset>/<dataset>.h5`.
 
 ```bash
-# see what's there before doing anything: title, frame count, whether a
-# workflow JSON/_result.h5 already exist, per scan
+# scans with title, frame count, existing workflow/result
 mlgidfly-workflows list --config config_mlgid.yaml --sample sample1
 
-# write fresh workflow JSONs for every "ascan chi" data scan of a sample
-# (across all its datasets) - --scans and/or --title is required, so
-# nothing is created by accident
-mlgidfly-workflows create --sample sample1 --title "ascan chi*" --config config_mlgid.yaml --write
+# workflow JSONs for scans that have none (--scans and/or --title required)
+mlgidfly-workflows create --config config_mlgid.yaml --sample sample1 --title "ascan chi*" --write
+mlgidfly-workflows create --config config_mlgid.yaml --raw dataset.h5 --scans 6 7 8-30 --skip 20-22 --write
 
-# ...or still by raw path + explicit scan numbers, as before
-mlgidfly-workflows create --raw dataset.h5 --scans 6 7 8-30 --skip 20-22 \
-    --config config_mlgid.yaml --write
+# rewrite existing JSONs with a corrected config
+mlgidfly-workflows update --config config_mlgid.yaml --sample sample1 sample2 --write
 
-# rewrite existing workflow JSONs (by path, or the same --sample/--dataset/
-# --scans/--title selectors) with a corrected config: keeps scan_params,
-# nulls scan_key, drops graph.requirements (a pip freeze that has leaked a
-# git token in the past)
-mlgidfly-workflows update --sample sample1 sample2 --config config_mlgid.yaml --write
-
-# either command: also submit (one job at a time; --force resubmits scans
-# whose _result.h5 is already newer than the workflow JSON)
-mlgidfly-workflows update --sample sample1 sample2 --config config_mlgid.yaml --write --submit --log reprocess.log
+# also submit, one job at a time
+mlgidfly-workflows update --config config_mlgid.yaml --sample sample1 --write --submit --log reprocess.log
 ```
 
-`update`/`create` default to a dry run (print what would happen) unless
-`--write` is given; `--submit` without `--write` likewise only prints what
-would be submitted. A sample, dataset or scan number that doesn't resolve
-(typo, not yet processed, scan not in the file) is reported as skipped,
-with the reason, rather than silently dropped or aborting the whole run.
+- Selectors: `--sample` (several allowed), `--dataset` (default: all datasets),
+  `--scans N N-M`, `--skip`, `--title` (substring or glob). Which scans are data
+  differs per experiment; check with `list`.
+- `update` keeps `scan_params`, sets `scan_key` to null and drops `graph.requirements`
+  (a `pip freeze` that can contain credentials).
+- Without `--write` nothing is changed. `--submit` skips scans whose `_result.h5` is
+  newer than the JSON; `--force` resubmits them.
+- Unresolved samples, datasets or scans are reported as skipped with the reason.
 
 ## Architecture
 
@@ -236,239 +160,156 @@ config_mlgid.yaml
   submitter.py            builds the ewoks workflow and submits/executes it
         |
         v
-  executor.py              ewoks task entry point, loops over every frame,
-        |                  then postprocessing() once at the end
+  executor.py             ewoks task: loops over frames, postprocessing() at the end
+        |
         v
-  mlgid_prod.py             per-frame orchestration: reads motors/metadata,
-        |                   builds the pygid geometry, dispatches conversions
+  mlgid_prod.py           per frame: motors/metadata, pygid geometry, conversions
         |
    +----+----------------------+
-   |                            |
-   v                            v
+   |                           |
+   v                           v
 pygid_utils.py           mlgidBASE_untils.py
   - pygid conversions       - mlgidDETECT / pygidFIT / mlgidMATCH
-  - matrix caching          - live peak tracking (_track_peaks)
-  - postprocessing            -> finalize_peak_tracking at scan end
-   |                            |
-   +----------------------------+
+  - matrix caching          - live peak tracking -> finalize_peak_tracking
+  - postprocessing
+   |                           |
+   +---------------------------+
                 |
                 v
-        NeXus .h5 file + plots, tracked-peaks table
+        NeXus .h5 file (+ plots, tracked-peaks table)
 ```
 
-`user_extensions/` holds beamline-specific hooks (image reader, incidence-
-angle reader, motor reader), referenced from `config_mlgid.yaml` by dotted
-path - see [Writing a custom reader function](#writing-a-custom-reader-function).
-`closed_loop_by_tracking.check_return` runs once per frame from
-`executor.main`, watching the live tracking state for a structure appearing
-or disappearing (see [Peak tracking](#peak-tracking--closed-loop-monitoring)).
+`user_extensions/` holds beamline-specific readers (image, incidence angle, motors),
+referenced from the config by dotted path. `closed_loop_by_tracking.check_return` runs
+every frame and reports structures appearing or disappearing.
 
 ## Configuration reference
 
-All configuration lives in `config_mlgid.yaml`: `ENV` (filesystem layout),
-`EWOKS` (job submission), `MLGID` (everything about the actual processing).
-The shipped `config_mlgid.yaml` has every field commented inline - this
-section covers what's not obvious from the file itself.
+`config_mlgid.yaml` has three sections: `ENV` (paths), `EWOKS` (submission), `MLGID`
+(processing). Fields are commented in the shipped file; this section covers the rest.
 
 ### `ENV`
 
 | Field | Meaning |
 |---|---|
-| `base_dir` | Root folder for the experiment. |
-| `config_dir` | Relative to `base_dir`; holds `mask_path`/`poni_path`/detection & matching config files, plus `matrices/`, `smpl_metadata/`, `info/` (auto-created by `setup_env`). |
-| `raw_dir` / `processed_dir` | Relative to `base_dir`. Output paths are built by substring-replacing `raw_dir` with `processed_dir/<sample name>` in the input filename, with the scan number appended to the result filename (`<name>_scan<NNNN>_result.h5`) - a raw data file commonly holds many scans (e.g. BLISS writes one file per dataset, many scans inside it), so without the scan number every scan of that file would overwrite the same result file. |
-| `redis_url` / `beacon_url` | Bliss device access (live mode only). |
+| `base_dir` | Experiment root folder. |
+| `config_dir` | Relative to `base_dir`. Holds mask, poni, detection and matching files, plus `matrices/`, `smpl_metadata/`, `info/` (created by `setup_env`). |
+| `raw_dir` / `processed_dir` | Relative to `base_dir`. Output = input path with `raw_dir` replaced by `processed_dir`, named `<name>_scan<NNNN>_result.h5`. |
+| `redis_url` / `beacon_url` | Bliss access (live mode). |
 
-Call `setup_env(config)` (`config.py`) before running to validate
-`base_dir`/`raw_dir`/`processed_dir` exist and get upfront warnings about
-missing `mask_path`/`poni_path`/detection/matching config files - note this
-isn't called automatically by `submitter.py`, so call it yourself once
-per deployment (or whenever `config_mlgid.yaml` changes).
+`setup_env(config)` checks the folders and warns about missing input files. It is not
+called by `submitter.py`; run it (or `python -m mlgidfly.config`) after config changes.
 
 ### `EWOKS`
 
 | Field | Meaning |
 |---|---|
-| `task_identifier` | The ewoks task to run - `"mlgidfly.executor.main"`. |
+| `task_identifier` | `"mlgidfly.executor.main"`. |
 | `engine` / `engine_options` | See [Setting up EWOKS](#setting-up-ewoks). |
-| `EWOKS_CONFIG_URI` | Celery config file; unset = local/synchronous execution. |
-| `queue` | Celery queue name (queued mode only). |
-| `lima_name` | Detector name to read. |
-| `data_reader_function` | `"module.function"` or `null` - file-mode image reader, see [Writing a custom reader function](#writing-a-custom-reader-function). |
-| `memory_reader_function` | `"module.function"` or `null` - live/memory-mode image reader, same section. |
-| `retry_timeout_memory` / `retry_timeout_file` / `retry_period` | Frame-read retry behavior (seconds). |
-| `save_scan_info` | Save `scan_info` as `config_dir/info/<scan_key>.json` before running. |
+| `EWOKS_CONFIG_URI` | Celery config; unset = local execution. |
+| `queue` | Celery queue (queued mode). |
+| `lima_name` | Detector to read. |
+| `data_reader_function` / `memory_reader_function` | `"module.function"` or `null`; see [Custom reader functions](#custom-reader-functions). |
+| `retry_timeout_memory` / `retry_timeout_file` / `retry_period` | Frame-read retries (seconds). |
+| `save_scan_info` | Save `scan_info` to `config_dir/info/<scan_key>.json`. |
 
 ### `MLGID.pygid`
 
-Detector geometry/orientation (`mask_path`, `poni_path`, `flipud`/`fliplr`/
-`transp`, `hor_positive`/`vert_positive`, `angle_of_incidence_motor` +
-`angle_of_incidence_reader`) and `conversions`: up to twelve independently
-toggled `pygid.Conversion` methods (2D q-space, 2D polar, and four 1D
-profiles, each in plain and grazing-incidence-corrected variants), called
-via `pygid_utils.run_single_conversion`. Each shares `run`/`entry` plus a
-parameter set matching the underlying `pygid.Conversion` method - see the
-inline comments in `config_mlgid.yaml` for the exact field names per
-conversion type. The four 1D profile types (plain or `_gid`) can instead
-give a *list* of such mappings, to run the same profile over several
-ranges per frame, each saved under its own `entry`; the 2D types
-(`det2q_gid`/`det2pol_gid`/`det2q`/`det2pol`) must stay single mappings,
-since their ranges also feed the shared coordinate matrix. `is_lisa: true`
-selects the LISA diffractometer geometry instead - see
-[LISA diffractometer setup](#lisa-diffractometer-setup).
+Detector geometry (`mask_path`, `poni_path`, `flipud`/`fliplr`/`transp`,
+`hor_positive`/`vert_positive`, `angle_of_incidence_motor`/`angle_of_incidence_reader`)
+and `conversions`: twelve switchable `pygid.Conversion` methods (2D q-space, 2D polar
+and four 1D profiles, each plain and `_gid`). Each has `run`, `entry` (HDF5 group) and
+the parameters of its pygid method. A 1D profile can be a list of such mappings, each
+with its own `entry`; the 2D types must stay single mappings. `is_lisa: true` selects
+the [LISA geometry](#lisa-diffractometer-setup).
 
 ### `MLGID.mlgidDETECT` / `MLGID.pygidFIT` / `MLGID.mlgidMATCH`
 
-On/off switches (`run`) plus the usual parameters for ML peak detection,
-Gaussian peak fitting, and CIF matching - see the inline comments in
-`config_mlgid.yaml`. `mlgidMATCH.peaks_type`/`threshold` are parallel lists
-(e.g. `["rings", "segments"]` / `[0.8, 0.5]`); matching against multiple
-peak types in one scan merges their results per frame rather than the
-second call overwriting the first.
+`run` switches plus method parameters. `mlgidMATCH.peaks_type`/`threshold` are parallel
+lists (e.g. `["rings", "segments"]` / `[0.8, 0.5]`); results are merged per frame.
 
-When `mlgidDETECT.run` is true, `run_processing` (`mlgid_prod.py`) skips
-`conversions.det2q_gid` and lets the detection pipeline save the q-space
-image itself (`mlgidBASE_untils._save_result`), with peak tracking (below)
-writing into the same file. Both pick the HDF5 group name via
-`mlgidBASE_untils.resolve_detect_h5_group`, in this order:
-`MLGID.pygid.conversions.det2q_gid.entry` (so the name you set there still
-applies even though `det2q_gid` itself never runs) → `MLGID.pygid.entry`
-(an explicit override, for when you want a different group than
-`det2q_gid.entry` without changing that) → `"entry"`.
-
-The polar image detection actually runs inference on (saved separately
-when `mlgidDETECT.save_polar` is true) uses its own group name,
-`MLGID.mlgidDETECT.entry_polar` (default `"entry_polar"`) - unrelated to
-`pygid.entry`/`det2q_gid.entry` above.
+With `mlgidDETECT.run: true`, `det2q_gid` is not run separately: detection saves the
+q-space image with its results, and peak tracking writes into the same group. Group
+name: `conversions.det2q_gid.entry`, else `MLGID.pygid.entry`, else `"entry"`. The
+detection polar image (`mlgidDETECT.save_polar`) goes to `mlgidDETECT.entry_polar`
+(default `"entry_polar"`).
 
 ### `MLGID.peak_tracking`
 
-Live, incremental peak tracking across a scan's frames - see
-[Peak tracking](#peak-tracking--closed-loop-monitoring).
-
 | Field | Meaning |
 |---|---|
-| `run` | On/off switch. |
-| `threshold` | IoU threshold for linking a peak to an existing track. |
-| `window_size` | How many frames back a new peak is compared against. `null` = no limit (compares against the whole scan so far - cost then grows with scan length, see the note below). |
-| `length` | Minimum number of members a track needs to be kept at scan end. |
+| `run` | On/off. |
+| `threshold` | IoU threshold to link a peak to a track. |
+| `window_size` | Frames back to compare against; `null` = whole scan (cost grows with scan length). |
+| `length` | Minimum track length kept at scan end. |
 
 ### `MLGID.visualization` / `MLGID.metadata`
 
-Plot styling (shared across conversions and detection/fitting/matching
-plots) and NeXus metadata (experiment, contributors, beamtime, techniques) -
-see the inline comments in `config_mlgid.yaml`. `beamtime_info` can be
-auto-filled from a DESY `beamtime-metadata-*.json` file via
-`config.read_beamtime_information_from_json`.
+`visualization` sets plot style and `png_every_n_frames`. **Without this section no
+PNGs are written**, including profile plots. `metadata` fills NeXus metadata
+(experiment, contributors, beamtime, techniques); `beamtime_info` can be read from a
+DESY `beamtime-metadata-*.json` with `config.read_beamtime_information_from_json`.
 
 ## Peak tracking & closed-loop monitoring
 
-Rather than waiting for a scan to finish and then clustering every fitted
-peak against every other one (as `mlgidbase`'s own from-file `track_peaks`
-does), `mlgidBASE_untils._track_peaks` links each frame's new peaks to
-recent ones as they arrive - an incremental union-find over a bounded,
-windowed IoU comparison, so per-frame cost stays roughly constant instead
-of growing with the scan. `window_size` is the knob that bounds it:
-set it (e.g. `5`) unless you specifically want exact-match behavior with
-the from-file batch tracker, since leaving it `null` means every frame
-re-compares against the *entire* scan's peaks so far.
+`mlgidBASE_untils._track_peaks` links each frame's peaks to recent ones as they arrive
+(incremental union-find over a windowed IoU comparison), so the per-frame cost stays
+constant. Set `window_size` (e.g. `5`); `null` compares against all previous peaks.
 
-At scan end, `finalize_peak_tracking` (called from `pygid_utils.postprocessing`)
-turns that live state into the same tracked-peaks table mlgidbase's batch
-tracker produces - CIF-attributed by majority vote across each track's
-matched peaks - and saves it into the output file via `mlgidbase.save_tracked_peaks`.
+At scan end `finalize_peak_tracking` (from `pygid_utils.postprocessing`) builds the
+tracked-peaks table, assigns CIFs by majority vote, and saves it with
+`mlgidbase.save_tracked_peaks`.
 
-`user_extensions/closed_loop_by_tracking.check_return` runs this same live
-state through a simpler, real-time check every frame: once a structure has
-`>= MIN_MATCHED_PEAKS` matched peaks across `> MIN_FRAMES` distinct frames,
-it logs a "new structure found" alert (once); if that structure then goes
-`>= MIN_FRAMES` consecutive frames without a new match, it logs a
-"structure disappeared" alert and resets that structure's evidence, so a
-later reappearance has to re-earn the bar rather than instantly re-firing.
+`user_extensions/closed_loop_by_tracking.check_return` checks the live state every
+frame: a structure with `>= MIN_MATCHED_PEAKS` matched peaks over `> MIN_FRAMES`
+frames logs "new structure found" (once); `>= MIN_FRAMES` consecutive frames without a
+match logs "structure disappeared" and resets its evidence.
 
 ## LISA diffractometer setup
 
-LISA's sample orientation is driven by three motors (not a single
-incidence angle like the grazing-incidence setups above), and can change
-frame to frame within a scan. Setting `MLGID.pygid.is_lisa: true` switches
-`pygid_utils.get_pygidExpParams`/`get_pygidCoordMaps` over to
-`user_extensions/lisa.py` instead of the usual `pygid.ExpParams(ai=...)`
-path:
+LISA orients the sample with three motors that can change every frame.
+`MLGID.pygid.is_lisa: true` switches geometry handling to `user_extensions/lisa.py`:
 
-- `lisa.get_lisa_ExpParams` reads `alpha`/`beta`/`stth` fresh every frame
-  (via the same per-frame motor reader the other setups use for their
-  incidence angle) and combines them with the poni's own detector tilt
-  into one rotation stack via `pygid.calc_rots`.
-- `lisa.apply_lisa_matrix_kwargs` overrides the `CoordMaps` matrix's
-  `radial_range`/`angular_range`/`dq`/`dang` from `conversions.det2pol`'s
-  own config, since LISA has no `det2q_gid` q_xy/q_z box to derive them
-  from - set those under `MLGID.pygid.conversions.det2pol`, not at the
-  top `MLGID.pygid` level.
-- The motor paths (`LISA_MOTORS`), their reader (`LISA_MOTORS_READER`),
-  and the fixed calibration offset (`BETA_ALIGN`) are hardcoded constants
-  in `lisa.py`, not config fields - edit them there for a different LISA
-  beamtime/motor naming.
-- `px_size` doesn't need to be set anywhere: `pygid.ExpParams` reads it
-  straight from the poni file's `Detector_config` JSON block.
+- `get_lisa_ExpParams` reads `alpha`/`beta`/`stth` every frame and combines them with
+  the poni detector tilt via `pygid.calc_rots`.
+- `apply_lisa_matrix_kwargs` takes `radial_range`/`angular_range`/`dq`/`dang` from
+  `conversions.det2pol` (there is no `det2q_gid` box to derive them from).
+- Motor paths (`LISA_MOTORS`), their reader (`LISA_MOTORS_READER`) and the offset
+  (`BETA_ALIGN`) are constants in `lisa.py`.
+- `px_size` comes from the poni file.
 
-Since the geometry can genuinely differ every frame, `get_pygidCoordMaps`
-recomputes the matrix whenever it does - but its disk cache is keyed by
-the full geometry's content hash, so frames that land on the same
-orientation (not uncommon run to run, or within a scan) reuse the cached
-matrix instead of recomputing it.
+The matrix cache is keyed by the full geometry, so repeated orientations reuse it.
 
-## Writing a custom reader function
+## Custom reader functions
 
-Four config fields point at swappable Python functions by dotted path
-(`"module.function"`, resolved via `data_iterator.resolve_data_reader_function`):
+Four fields take a dotted path (`"module.function"`); `null` uses the default. A path
+that cannot be imported raises an error.
 
-- `EWOKS.data_reader_function` - file-mode image reader, called as
+- `EWOKS.data_reader_function` (file mode):
   `reader(filename, scan_nb, lima_names=[...], counter_names=[...], retry_timeout=..., retry_period=...)`,
-  must return/yield `{lima_name: image}` dicts. Defaults to
-  `ewoksdata.data.bliss.iter_bliss_scan_data`, which already matches
-  `lima_name` against either a Lima image stream or a plain counter.
-- `EWOKS.memory_reader_function` - live/memory-mode image reader, called
-  as `reader(scan_key, lima_names=[...], counter_names=[...], retry_timeout=..., retry_period=...)`,
-  same return shape. Defaults to
-  `ewoksdata.data.blissdata.iter_bliss_scan_data_from_memory`, which -
-  unlike the file-mode default - only matches `lima_names` against Lima
-  streams: a detector image that is a plain counter stream in memory mode
-  (e.g. read through camserver without Lima, like the Xeuss 2.0's Pilatus)
-  needs this overridden - see `user_extensions.iter_bliss_scan_data_from_memory_Xeuss`
-  for the pattern (move the name from `lima_names` into `counter_names`
-  before delegating to the real reader).
-- `MLGID.pygid.angle_of_incidence_reader` - called as
-  `reader(input_filename, scan_nb, motor_path, frame_idx)`, must return a
-  float.
-- `MLGID.metadata.exp_metadata.metadata_reader` - called as
-  `reader(input_filename, scan_nb, frame_idx, motor_dict)`, must return a
-  `{field_name: value}` dict matching `motor_dict`'s keys.
+  yields `{lima_name: image}`. Default: `ewoksdata.data.bliss.iter_bliss_scan_data`
+  (matches Lima images and counters).
+- `EWOKS.memory_reader_function` (live mode):
+  `reader(scan_key, lima_names=[...], counter_names=[...], retry_timeout=..., retry_period=...)`.
+  Default: `ewoksdata.data.blissdata.iter_bliss_scan_data_from_memory` (Lima streams
+  only). For a counter detector see `user_extensions.iter_bliss_scan_data_from_memory_Xeuss`.
+- `MLGID.pygid.angle_of_incidence_reader`:
+  `reader(input_filename, scan_nb, motor_path, frame_idx)` returns a float.
+- `MLGID.metadata.exp_metadata.metadata_reader`:
+  `reader(input_filename, scan_nb, frame_idx, motor_dict)` returns a dict with
+  `motor_dict`'s keys.
 
-If the dotted path is set but the module/function can't be found, this
-**raises** rather than silently falling back - a broken config fails
-loudly. Leaving a field unset (`null`) uses the built-in default reader.
-See `user_extensions/` for the P08, ID10 and Xeuss 2.0 beamline
-implementations. The incidence-angle readers themselves also raise
-(rather than returning a guessed `0`) when the value can't be read after
-retrying for a while - a wrong incidence angle would otherwise silently
-corrupt every q-value that frame computes.
+Implementations for P08, ID10 and Xeuss 2.0 are in `user_extensions/`. Incidence-angle
+readers raise instead of returning a guessed value.
 
 ## Running the tests
 
 ```bash
 pip install -e . --no-deps
-pip install pytest pyyaml numpy h5py silx ewoks ewoksjob ewoksutils ewoksdata
+pip install pytest pyyaml numpy h5py silx matplotlib ewoks ewoksjob ewoksutils ewoksdata
 pytest tests
 ```
 
-Tests live in `tests/`, with small fixtures under `tests/data/`
-(`config_mlgid_test.yaml`, `scan_info.json`) - every heavy pipeline step
-(`mlgidDETECT`/`pygidFIT`/`mlgidMATCH`) is switched off in the fixture
-config, so the suite exercises mlgidFLY's own orchestration logic
-(config/path handling, the submission payload, live peak tracking, the
-closed-loop monitor) without needing a real detector image, a GPU, or a
-running EWOKS worker. `tests/stubs/` provides lightweight stand-ins for
-`mlgidbase`/`mlgiddetect`, so running the suite never needs to install
-their real dependency chains (PyTorch, CUDA, onnxruntime-gpu, pymatgen) -
-that's why the install above uses `--no-deps` plus an explicit, lightweight
-package list instead of `pip install ".[test]"`.
+The fixture config (`tests/data/`) switches off detection, fitting and matching, and
+`tests/stubs/` replaces `mlgidbase`/`mlgiddetect`, so the tests need no GPU, detector
+data, worker or PyTorch.
